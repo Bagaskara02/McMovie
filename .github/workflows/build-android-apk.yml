@@ -26,16 +26,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973'
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
+
+      - name: Accept Android SDK licenses & ensure NDK 27
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" >/dev/null 2>&1 || true
 
       - name: Install dependencies
         working-directory: mobile
@@ -43,12 +43,12 @@ jobs:
 
       - name: Build arm64 release APK
         working-directory: mobile
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --target-platform android-arm64
 
       - name: Prepare named APK artifact
         run: |
           mkdir -p dist-apk
-          cp mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist-apk/McMovies-v1.4.25-arm64.apk
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist-apk/McMovies-v1.4.25-arm64.apk
           ls -lh dist-apk/McMovies-v1.4.25-arm64.apk
 
       - name: Upload APK to GitHub Release v1.4.25
