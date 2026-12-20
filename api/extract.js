@@ -411,13 +411,17 @@ async function extractFromVidrock(tmdbId, type, season, episode) {
       if (!decodedUrl.startsWith('http') || /cdn2\.ngcloud\.app/i.test(decodedUrl)) continue;
       const lang = String(entry.language || 'Original').trim();
       const isRegionalDub = /\b(hindi|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi)\b/i.test(lang);
+      let score = srvRank[srv] || 124;
+      if (/\/1080\//i.test(decodedUrl)) score += 25;
+      else if (/\/480\//i.test(decodedUrl)) score -= 45;
+      else if (/\/360\//i.test(decodedUrl)) score -= 60;
       candidates.push({
         srv,
         url: decodedUrl,
         type: entry.type === 'mp4' && !decodedUrl.includes('.m3u8') ? 'mp4' : 'hls',
         lang,
         isRegionalDub,
-        priorityScore: srvRank[srv] || 124,
+        priorityScore: score,
       });
     }
 

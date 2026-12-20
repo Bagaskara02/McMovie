@@ -411,6 +411,39 @@ class ApiService {
         .toList();
   }
 
+  static Future<List<MediaItem>> getLatestKDrama() async {
+    final now = DateTime.now();
+    final minDate = DateTime(now.year - 1, now.month, now.day).toIso8601String().substring(0, 10);
+    final maxDate = now.toIso8601String().substring(0, 10);
+    final data = await _tmdbGet('/discover/tv', {
+      'with_original_language': 'ko',
+      'first_air_date.gte': minDate,
+      'first_air_date.lte': maxDate,
+      'sort_by': 'popularity.desc',
+      'vote_count.gte': '5',
+      'language': 'en-US',
+    });
+    return ((data?['results'] as List?) ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((r) => _isCleanTmdbItem(r))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Drakor Terbaru'))
+        .toList();
+  }
+
+  static Future<List<MediaItem>> getRecommendedKDrama() async {
+    final data = await _tmdbGet('/discover/tv', {
+      'with_original_language': 'ko',
+      'sort_by': 'vote_average.desc',
+      'vote_count.gte': '150',
+      'language': 'en-US',
+    });
+    return ((data?['results'] as List?) ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((r) => _isCleanTmdbItem(r))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Rekomendasi'))
+        .toList();
+  }
+
   static Future<List<MediaItem>> getCDrama() async {
     final data = await _tmdbGet('/discover/tv', {
       'with_origin_country': 'CN',
@@ -990,13 +1023,21 @@ class ApiService {
           caseSensitive: false,
         ).hasMatch(lang);
         final rawType = (val['type'] ?? 'hls').toString().toLowerCase();
+        var score = rankMap[srv] ?? 0;
+        if (decUrl.contains('/1080/')) {
+          score += 10;
+        } else if (decUrl.contains('/480/')) {
+          score -= 10;
+        } else if (decUrl.contains('/360/')) {
+          score -= 15;
+        }
         candidates.add((
           srv: srv,
           url: decUrl,
           type: (rawType == 'mp4' && !decUrl.contains('.m3u8')) ? 'mp4' : 'hls',
           lang: lang,
           isRegionalDub: isRegional,
-          rank: rankMap[srv] ?? 0,
+          rank: score,
         ));
       }
 
@@ -1006,7 +1047,7 @@ class ApiService {
       });
 
       final results = <StreamSource>[];
-      for (final c in candidates.take(4)) {
+      for (final c in candidates.take(6)) {
         try {
           final check = await http
               .get(
@@ -1022,13 +1063,20 @@ class ApiService {
           if (c.type == 'hls' && !check.body.trimLeft().startsWith('#EXTM3U')) {
             continue;
           }
+          final detectedQuality = c.url.contains('/1080/')
+              ? '1080p'
+              : c.url.contains('/720/')
+                  ? '720p'
+                  : c.url.contains('/480/')
+                      ? '480p'
+                      : 'HD';
           results.add(StreamSource(
             id: 'vidrock_client_${c.srv.toLowerCase()}',
             label: 'Global ${c.srv} (${c.lang})',
             url: c.url,
             type: c.type,
             provider: 'vidrock',
-            quality: 'HD',
+            quality: detectedQuality,
             headers: const {
               'User-Agent': ua,
               'Referer': 'https://vidrock.net/',
@@ -1256,7 +1304,130 @@ class ApiService {
       sources.add(vixSource);
     }
 
+    // Prioritize 1080p / non-480p streams first when backend is offline
+    sources.sort((a, b) {
+      int rankQuality(StreamSource s) {
+        final q = (s.quality ?? '').toLowerCase();
+        if (q.contains('1080')) return 3;
+        if (q.contains('720')) return 1;
+        if (q.contains('480') || q.contains('360')) return 0;
+        return 2; // 'HD' / adaptive master
+      }
+      return rankQuality(b).compareTo(rankQuality(a));
+    });
+
+    if (subtitles.isEmpty && !item.isDubIndo) {
+      final fallbackSubs = await _fetchFallbackSubtitles(
+        item.tmdbId,
+        isSeries: item.isSeries,
+        season: season,
+        episode: episode,
+      );
+      subtitles.addAll(fallbackSubs);
+    }
+
     return (streams: sources, subtitles: subtitles);
+  }
+
+  static Future<List<SubtitleItem>> _fetchFallbackSubtitles(
+    String? tmdbId, {
+    required bool isSeries,
+    int season = 1,
+    int episode = 1,
+  }) async {
+    if (tmdbId == null || !RegExp(r'^\d+$').hasMatch(tmdbId)) return const [];
+    final out = <SubtitleItem>[];
+    final seenUrls = <String>{};
+
+    void addSub(String label, String url, String lang) {
+      if (url.isEmpty || seenUrls.contains(url)) return;
+      seenUrls.add(url);
+      out.add(SubtitleItem(label: label, url: url, lang: lang));
+    }
+
+    Future<void> loadGranite() async {
+      try {
+        final endpoint = isSeries
+            ? 'https://sub.vdrk.site/v1/tv/$tmdbId/$season/$episode'
+            : 'https://sub.vdrk.site/v1/movie/$tmdbId';
+        final res = await http
+            .get(Uri.parse(endpoint), headers: {
+              'User-Agent': 'Mozilla/5.0',
+              'Referer': 'https://vidora.ac/',
+            })
+            .timeout(const Duration(seconds: 4));
+        if (res.statusCode != 200) return;
+        final list = jsonDecode(res.body);
+        if (list is! List) return;
+        final valid = list
+            .whereType<Map>()
+            .where((e) => (e['file'] ?? '').toString().startsWith('http') && e['label'] != null)
+            .toList();
+        for (final e in valid.where((e) => RegExp(r'indo|bahasa', caseSensitive: false).hasMatch(e['label'].toString())).take(3)) {
+          addSub('Indonesia (${e['label'].toString().trim()})', e['file'].toString().trim(), 'id');
+        }
+        for (final e in valid.where((e) => RegExp(r'^english\b', caseSensitive: false).hasMatch(e['label'].toString().trim())).take(2)) {
+          addSub('English (${e['label'].toString().trim()})', e['file'].toString().trim(), 'en');
+        }
+      } catch (_) {}
+    }
+
+    Future<void> loadOpenSubtitles() async {
+      try {
+        final extData = await _tmdbGet('/${isSeries ? 'tv' : 'movie'}/$tmdbId/external_ids', {});
+        final imdbId = (extData?['imdb_id'] ?? '').toString().trim();
+        if (!RegExp(r'^tt\d+$', caseSensitive: false).hasMatch(imdbId)) return;
+        final osUrl = isSeries
+            ? 'https://opensubtitles-v3.strem.io/subtitles/series/$imdbId:$season:$episode.json'
+            : 'https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId.json';
+        final res = await http
+            .get(Uri.parse(osUrl), headers: {'User-Agent': 'Mozilla/5.0'})
+            .timeout(const Duration(seconds: 4));
+        if (res.statusCode != 200) return;
+        final data = jsonDecode(res.body);
+        final raw = (data is Map ? data['subtitles'] : null) as List?;
+        if (raw == null) return;
+
+        int scoreEntry(Map e) {
+          final meta = '${e['subtitleFileName'] ?? ''} ${e['movieReleaseName'] ?? ''} ${e['releaseFormat'] ?? ''}';
+          if (RegExp(r'\b(trailer|teaser|promo|sample)\b', caseSensitive: false).hasMatch(meta)) return -9999;
+          var sc = 0;
+          if (RegExp(r'\b(bluray|blu-ray|bdrip|web-dl|webdl|webrip|nf|netflix|dsnp|atvp)\b', caseSensitive: false).hasMatch(meta)) sc += 75;
+          if (RegExp(r'\b(cam|hdcam|ts|hdts|telesync|screener)\b', caseSensitive: false).hasMatch(meta)) sc -= 220;
+          return sc;
+        }
+
+        final indo = <({int score, String url})>[];
+        final eng = <({int score, String url})>[];
+        for (final item in raw.whereType<Map>()) {
+          final url = (item['url'] ?? '').toString().trim();
+          final lang = (item['lang'] ?? '').toString().trim();
+          if (!url.startsWith('http')) continue;
+          final sc = scoreEntry(item);
+          if (sc < -100) continue;
+          if (RegExp(r'^(ind|id|in)$', caseSensitive: false).hasMatch(lang)) {
+            indo.add((score: sc, url: url));
+          } else if (RegExp(r'^eng?$', caseSensitive: false).hasMatch(lang)) {
+            eng.add((score: sc, url: url));
+          }
+        }
+        indo.sort((a, b) => b.score.compareTo(a.score));
+        eng.sort((a, b) => b.score.compareTo(a.score));
+        for (final e in indo.take(3)) {
+          addSub(e.score >= 70 ? 'Indonesia (BluRay/WEB-DL)' : 'Indonesia (OpenSubtitles)', e.url, 'id');
+        }
+        for (final e in eng.take(1)) {
+          addSub('English (Reference)', e.url, 'en');
+        }
+      } catch (_) {}
+    }
+
+    await Future.wait([loadGranite(), loadOpenSubtitles()]);
+    out.sort((a, b) {
+      int rank(String l) => l == 'id' ? 0 : (l == 'en' ? 1 : 2);
+      return rank(a.lang).compareTo(rank(b.lang));
+    });
+    return out;
   }
 
   static Future<List<({String label, int height, int bandwidth, String url})>>
@@ -1336,14 +1507,40 @@ class ApiService {
 
   static Future<String?> fetchVttText(String url) async {
     try {
+      final headers = Map<String, String>.from(AppConstants.apiHeaders);
+      if (url.contains('sub.vdrk.site')) {
+        headers['Referer'] = 'https://vidora.ac/';
+        headers['User-Agent'] =
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+      }
       final res = await http
-          .get(Uri.parse(url), headers: AppConstants.apiHeaders)
+          .get(Uri.parse(url), headers: headers)
           .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
-        return res.body;
+        return _normalizeSubtitleToVtt(res.body);
       }
     } catch (_) {}
     return null;
+  }
+
+  static String _normalizeSubtitleToVtt(String raw) {
+    var text = raw.replaceAll('\uFEFF', '').replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
+    // Convert SRT timestamps (00:01:23,456 --> 00:01:25,789) to VTT dots
+    text = text.replaceAllMapped(
+      RegExp(r'(\d{1,2}:\d{2}:\d{2}),(\d{3})'),
+      (m) => '${m[1]}.${m[2]}',
+    );
+    // Strip ASS brace tags like {\an8} and spam lines
+    text = text.replaceAll(RegExp(r'\{\\[^}]+\}'), '');
+    final spamRegex = RegExp(
+      r'(subscene|opensubtitles\.org|klikxxi\.club|t\.me/|subtitles\s+by\s+|synced\s+by\s+)',
+      caseSensitive: false,
+    );
+    final lines = text.split('\n').where((l) => !spamRegex.hasMatch(l)).join('\n');
+    if (!lines.trimLeft().startsWith('WEBVTT')) {
+      return 'WEBVTT\n\n$lines';
+    }
+    return lines;
   }
 
   static Future<IntroWindow?> getIntroWindow(

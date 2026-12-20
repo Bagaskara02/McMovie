@@ -38,6 +38,8 @@ class _MainScreenState extends State<MainScreen> {
   List<MediaItem> _animeSeries = [];
   List<MediaItem> _animeMovies = [];
   List<MediaItem> _kdrama = [];
+  List<MediaItem> _latestKdrama = [];
+  List<MediaItem> _recommendedKdrama = [];
   List<MediaItem> _cdrama = [];
   List<MediaItem> _mcu = [];
   List<MediaItem> _updates = [];
@@ -115,6 +117,8 @@ class _MainScreenState extends State<MainScreen> {
       ApiService.getAnimeSeries(),
       ApiService.getAnimeMovies(),
       ApiService.getKDrama(),
+      ApiService.getLatestKDrama(),
+      ApiService.getRecommendedKDrama(),
       ApiService.getCDrama(),
       ApiService.getMarvelCollection(),
     ]);
@@ -126,8 +130,10 @@ class _MainScreenState extends State<MainScreen> {
       _animeSeries = wave2b[2];
       _animeMovies = wave2b[3];
       _kdrama = wave2b[4];
-      _cdrama = wave2b[5];
-      _mcu = wave2b[6];
+      _latestKdrama = wave2b[5];
+      _recommendedKdrama = wave2b[6];
+      _cdrama = wave2b[7];
+      _mcu = wave2b[8];
     });
   }
 
@@ -384,6 +390,33 @@ class _MainScreenState extends State<MainScreen> {
             items: _netflixSeries.isNotEmpty ? _netflixSeries : _popularTV,
             onItemTap: _openDetail,
             onExploreMore: () => setState(() => _navIndex = 2),
+          ),
+          ContentRail(
+            eyebrow: 'DRAKOR TERBARU',
+            title: 'Drakor Terbaru & On-Going',
+            items: _latestKdrama.isNotEmpty ? _latestKdrama : _kdrama,
+            onItemTap: _openDetail,
+            onExploreMore: () {
+              setState(() {
+                _asiaDubFilter = 'kdrama';
+                _navIndex = 4;
+              });
+            },
+          ),
+          ContentRail(
+            eyebrow: 'REKOMENDASI DRAKOR',
+            title: 'Drakor Populer & Rekomendasi',
+            items: [
+              ..._kdrama.take(10),
+              ..._recommendedKdrama.where((r) => !_kdrama.take(10).any((k) => k.id == r.id)).take(10),
+            ],
+            onItemTap: _openDetail,
+            onExploreMore: () {
+              setState(() {
+                _asiaDubFilter = 'kdrama';
+                _navIndex = 4;
+              });
+            },
           ),
           ContentRail(
             eyebrow: 'ANIME & K-DRAMA',

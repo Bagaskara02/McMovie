@@ -146,6 +146,8 @@ export default function App() {
   const [animeList, setAnimeList] = useState([]);
   const [animeMovies, setAnimeMovies] = useState([]);
   const [kdramaList, setKdramaList] = useState([]);
+  const [latestKdramaList, setLatestKdramaList] = useState([]);
+  const [recommendedKdramaList, setRecommendedKdramaList] = useState([]);
   const [cdramaList, setCdramaList] = useState([]);
   const [dubIndoMovies, setDubIndoMovies] = useState([]);
   const [dubIndoSeries, setDubIndoSeries] = useState([]);
@@ -241,6 +243,8 @@ export default function App() {
       TmdbService.getIndoSeriesLatest(1).catch(() => []),
       TmdbService.getAnime().catch(() => []),
       TmdbService.getKDrama().catch(() => []),
+      TmdbService.getLatestKDrama().catch(() => []),
+      TmdbService.getRecommendedKDrama().catch(() => []),
       TmdbService.getTopRatedMovies().catch(() => []),
       TmdbService.getTopRatedTV().catch(() => []),
       DubIndoService.getQuickHomeMovies(20).catch(() => []),
@@ -255,6 +259,8 @@ export default function App() {
         indoTv,
         anime,
         kdrama,
+        latestKdrama,
+        recommendedKdrama,
         topMov,
         topTv,
         quickDub,
@@ -269,6 +275,8 @@ export default function App() {
         setIndoSeriesLatest(indoTv || []);
         setAnimeList(anime || []);
         setKdramaList(kdrama || []);
+        setLatestKdramaList(latestKdrama || []);
+        setRecommendedKdramaList(recommendedKdrama || []);
         setTopRatedMovies(topMov || []);
         setTopRatedTV(topTv || []);
         setDubIndoMovies((prev) => (prev.length > 20 ? prev : quickDub || []));
@@ -409,6 +417,8 @@ export default function App() {
     const cleanSeries = filterUnique([...netflixGlobalSeries, ...popularTV]);
     const cleanIndoPilihan = filterUnique(interleaveLists(indoBioskopLatest, indoSeriesLatest));
     const cleanDubIndo = filterUnique(dubIndoMovies);
+    const cleanLatestKdrama = filterUnique(latestKdramaList);
+    const cleanPopularKdrama = filterUnique(interleaveLists(kdramaList, recommendedKdramaList));
     const cleanAsia = filterUnique(interleaveLists(animeList, kdramaList));
     const cleanTopRated = filterUnique(interleaveLists(topRatedMovies, topRatedTV));
 
@@ -421,6 +431,8 @@ export default function App() {
       series: cleanSeries,
       indoPilihan: cleanIndoPilihan,
       dubIndo: cleanDubIndo,
+      latestKdrama: cleanLatestKdrama,
+      popularKdrama: cleanPopularKdrama,
       asia: cleanAsia,
       topRated: cleanTopRated,
     };
@@ -439,6 +451,8 @@ export default function App() {
     dubIndoMovies,
     animeList,
     kdramaList,
+    latestKdramaList,
+    recommendedKdramaList,
     topRatedMovies,
     topRatedTV,
   ]);
@@ -822,6 +836,36 @@ export default function App() {
                         onToggleWatchlist={handleToggleWatchlist}
                         onExploreMore={() => {
                           handleTabChange('dubindo');
+                        }}
+                      />
+
+                      <ContentRail
+                        eyebrow="DRAKOR TERBARU"
+                        title="Drakor Terbaru & On-Going"
+                        cardVariant="landscape"
+                        items={deduplicatedHomeRails.latestKdrama}
+                        onMovieClick={handleOpenDetail}
+                        onPlayClick={handlePlayMovie}
+                        watchlistIds={watchlistIds}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onExploreMore={() => {
+                          setAsiaFilter('kdrama');
+                          handleTabChange('asia');
+                        }}
+                      />
+
+                      <ContentRail
+                        eyebrow="REKOMENDASI DRAKOR"
+                        title="Drakor Populer & Rekomendasi"
+                        cardVariant="landscape"
+                        items={deduplicatedHomeRails.popularKdrama}
+                        onMovieClick={handleOpenDetail}
+                        onPlayClick={handlePlayMovie}
+                        watchlistIds={watchlistIds}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onExploreMore={() => {
+                          setAsiaFilter('kdrama');
+                          handleTabChange('asia');
                         }}
                       />
 

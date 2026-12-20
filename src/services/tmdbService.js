@@ -569,6 +569,39 @@ export const TmdbService = {
       .filter((m) => isCleanMediaItem(m, { allowUnreleased: false }));
   },
 
+  async getLatestKDrama(page = 1) {
+    const now = new Date();
+    const minDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())
+      .toISOString()
+      .slice(0, 10);
+    const maxDate = now.toISOString().slice(0, 10);
+    const data = await tmdbFetch('/discover/tv', {
+      with_original_language: 'ko',
+      'first_air_date.gte': minDate,
+      'first_air_date.lte': maxDate,
+      sort_by: 'popularity.desc',
+      'vote_count.gte': '5',
+      language: 'en-US',
+      page,
+    });
+    return (data?.results || [])
+      .map((m) => ({ ...m, media_type: 'tv', isDrama: true }))
+      .filter((m) => isCleanMediaItem(m, { allowUnreleased: false }));
+  },
+
+  async getRecommendedKDrama(page = 1) {
+    const data = await tmdbFetch('/discover/tv', {
+      with_original_language: 'ko',
+      sort_by: 'vote_average.desc',
+      'vote_count.gte': '150',
+      language: 'en-US',
+      page,
+    });
+    return (data?.results || [])
+      .map((m) => ({ ...m, media_type: 'tv', isDrama: true }))
+      .filter((m) => isCleanMediaItem(m, { allowUnreleased: false }));
+  },
+
   async getCDrama(page = 1) {
     const data = await tmdbFetch('/discover/tv', {
       with_original_language: 'zh',

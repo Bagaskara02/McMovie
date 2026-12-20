@@ -65,12 +65,13 @@ export default function DownloadPage() {
 
             <div className="flex flex-wrap items-center gap-3 mt-6">
               <a
-                href="/downloads/McMovies.apk"
-                download="McMovies-v1.0.0.apk"
+                href="https://github.com/bagaskaradf2/McMovie/releases/download/v1.4.25/McMovies-v1.4.25-arm64.apk"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full bg-white text-black hover:bg-zinc-200 font-bold text-sm transition-all shadow-lg"
               >
                 <Download className="w-4 h-4" />
-                Unduh APK Android (v1.0.0)
+                Unduh APK Android (v1.4.25 arm64)
               </a>
               <span className="text-xs text-zinc-400 px-3 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
                 Android 7.0+ • Gratis • Bebas Iklan
