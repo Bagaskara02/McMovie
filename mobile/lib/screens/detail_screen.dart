@@ -111,15 +111,19 @@ class _DetailScreenState extends State<DetailScreen> {
   Widget build(BuildContext context) {
     final bg = _item.backdropUrl.isNotEmpty ? _item.backdropUrl : _item.posterUrl;
     final seasonsCount = _item.numberOfSeasons > 0 ? _item.numberOfSeasons : 1;
+    final isWide = MediaQuery.sizeOf(context).width >= 680;
 
     return Scaffold(
       backgroundColor: AppTheme.bgObsidian,
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
-            expandedHeight: 320,
+            expandedHeight: isWide ? 400 : 320,
             pinned: true,
-            backgroundColor: AppTheme.bgObsidian,
+            backgroundColor: AppTheme.bgBlack,
+            surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
+            elevation: 0,
             leading: IconButton(
               icon: Container(
                 padding: const EdgeInsets.all(6),
@@ -161,26 +165,29 @@ class _DetailScreenState extends State<DetailScreen> {
             ),
           ),
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(isWide ? 32 : 16, isWide ? 16 : 4, isWide ? 32 : 16, 36),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_item.posterUrl.isNotEmpty)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: CachedNetworkImage(
-                            imageUrl: _item.posterUrl,
-                            width: 102,
-                            height: 152,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 260,
-                          ),
-                        ),
-                      const SizedBox(width: 14),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_item.posterUrl.isNotEmpty)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: CachedNetworkImage(
+                                imageUrl: _item.posterUrl,
+                                width: isWide ? 148 : 102,
+                                height: isWide ? 220 : 152,
+                                fit: BoxFit.cover,
+                                memCacheWidth: isWide ? 420 : 260,
+                              ),
+                            ),
+                          SizedBox(width: isWide ? 24 : 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,13 +449,15 @@ class _DetailScreenState extends State<DetailScreen> {
                           );
                         },
                       ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  );
   }
 }

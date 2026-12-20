@@ -26,16 +26,23 @@ class _HeroCarouselState extends State<HeroCarousel> {
   @override
   Widget build(BuildContext context) {
     final slides = widget.items.take(6).toList();
-    final screenH = MediaQuery.sizeOf(context).height;
-    final heroHeight = (screenH * 0.52).clamp(360.0, 520.0);
+    final size = MediaQuery.sizeOf(context);
+    final isWide = size.width >= 680;
+    final heroHeight = isWide
+        ? (size.height * 0.54).clamp(380.0, 500.0)
+        : (size.height * 0.52).clamp(360.0, 520.0);
     if (slides.isEmpty) {
       return Container(
         height: heroHeight,
-        color: AppTheme.surfaceCard,
+        margin: isWide ? const EdgeInsets.fromLTRB(24, 16, 24, 4) : EdgeInsets.zero,
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceCard,
+          borderRadius: BorderRadius.circular(isWide ? 20 : 0),
+        ),
       );
     }
 
-    return Stack(
+    final carousel = Stack(
       children: [
         CarouselSlider.builder(
           itemCount: slides.length,
@@ -58,10 +65,26 @@ class _HeroCarouselState extends State<HeroCarousel> {
                     CachedNetworkImage(
                       imageUrl: bg,
                       fit: BoxFit.cover,
-                      filterQuality: FilterQuality.low,
-                      memCacheWidth: 720,
+                      alignment: isWide ? Alignment.topCenter : Alignment.center,
+                      filterQuality: FilterQuality.medium,
+                      memCacheWidth: isWide ? 1400 : 720,
                       placeholder: (_, _) => Container(color: AppTheme.surfaceCard),
                       errorWidget: (_, _, _) => Container(color: AppTheme.surfaceCard),
+                    ),
+                  if (isWide)
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            AppTheme.bgObsidian.withValues(alpha: 0.94),
+                            AppTheme.bgObsidian.withValues(alpha: 0.65),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.48, 0.88],
+                        ),
+                      ),
                     ),
                   Container(
                     decoration: BoxDecoration(
@@ -69,8 +92,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.45),
-                          Colors.black.withValues(alpha: 0.15),
+                          Colors.black.withValues(alpha: isWide ? 0.18 : 0.45),
+                          Colors.black.withValues(alpha: 0.12),
                           AppTheme.bgObsidian.withValues(alpha: 0.85),
                           AppTheme.bgObsidian,
                         ],
@@ -79,118 +102,131 @@ class _HeroCarouselState extends State<HeroCarousel> {
                     ),
                   ),
                   Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 28,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    left: isWide ? 32 : 16,
+                    right: isWide ? 32 : 16,
+                    bottom: isWide ? 34 : 28,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: isWide ? 540 : double.infinity),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-                              ),
-                              child: Text(
-                                item.isSeries ? 'SERIES' : 'MOVIE',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.0,
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                                  ),
+                                  child: Text(
+                                    item.isSeries ? 'SERIES' : 'MOVIE',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.0,
+                                    ),
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
+                                if (item.rating > 0) ...[
+                                  const Icon(Icons.star_rounded, size: 15, color: AppTheme.accentAmber),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    item.rating.toStringAsFixed(1),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.accentAmber,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                if (item.year.isNotEmpty)
+                                  Text(
+                                    item.year,
+                                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: isWide ? 32 : 24,
+                                fontWeight: FontWeight.w800,
+                                height: 1.12,
+                                letterSpacing: -0.4,
+                                color: Colors.white,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            if (item.rating > 0) ...[
-                              const Icon(Icons.star_rounded, size: 14, color: AppTheme.accentAmber),
-                              const SizedBox(width: 3),
+                            if (item.overview.isNotEmpty) ...[
+                              const SizedBox(height: 8),
                               Text(
-                                item.rating.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.accentAmber,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            if (item.year.isNotEmpty)
-                              Text(
-                                item.year,
-                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
-                            color: Colors.white,
-                          ),
-                        ),
-                        if (item.overview.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            item.overview,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.textSecondary,
-                              height: 1.35,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            ElevatedButton.icon(
-                              onPressed: () => widget.onPlay(item),
-                              icon: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 22),
-                              label: const Text(
-                                'Mulai Putar',
+                                item.overview,
+                                maxLines: isWide ? 3 : 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.black,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
+                                  fontSize: isWide ? 13.5 : 12.5,
+                                  color: AppTheme.textSecondary,
+                                  height: 1.4,
                                 ),
                               ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
+                            ],
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                ElevatedButton.icon(
+                                  onPressed: () => widget.onPlay(item),
+                                  icon: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 22),
+                                  label: const Text(
+                                    'Mulai Putar',
+                                    style: TextStyle(
+                                      color: Colors.black,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: isWide ? 22 : 18,
+                                      vertical: isWide ? 12 : 10,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            OutlinedButton(
-                              onPressed: () => widget.onDetail(item),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
-                                backgroundColor: Colors.white.withValues(alpha: 0.08),
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(24),
+                                const SizedBox(width: 10),
+                                OutlinedButton(
+                                  onPressed: () => widget.onDetail(item),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
+                                    backgroundColor: Colors.black.withValues(alpha: 0.35),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: isWide ? 20 : 16,
+                                      vertical: isWide ? 12 : 10,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Detail',
+                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                  ),
                                 ),
-                              ),
-                              child: const Text(
-                                'Detail',
-                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                              ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -199,9 +235,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
           },
         ),
         Positioned(
-          bottom: 10,
-          left: 0,
-          right: 0,
+          bottom: isWide ? 18 : 10,
+          left: isWide ? null : 0,
+          right: isWide ? 28 : 0,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(slides.length, (i) {
@@ -209,10 +245,10 @@ class _HeroCarouselState extends State<HeroCarousel> {
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
                 margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: active ? 18 : 6,
+                width: active ? 20 : 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: active ? Colors.white : Colors.white.withValues(alpha: 0.3),
+                  color: active ? Colors.white : Colors.white.withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(3),
                 ),
               );
@@ -220,6 +256,19 @@ class _HeroCarouselState extends State<HeroCarousel> {
           ),
         ),
       ],
+    );
+
+    if (!isWide) return ClipRect(child: carousel);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppTheme.borderHairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: carousel,
+      ),
     );
   }
 }

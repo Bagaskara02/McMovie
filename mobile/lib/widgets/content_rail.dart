@@ -24,12 +24,15 @@ class ContentRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
+    final isWide = MediaQuery.sizeOf(context).width >= 680;
+    final hPad = isWide ? 24.0 : 16.0;
+    final cardW = isWide ? (landscape ? 256.0 : 148.0) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -42,8 +45,8 @@ class ContentRail extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 2),
                         child: Text(
                           eyebrow!,
-                          style: const TextStyle(
-                            fontSize: 10,
+                          style: TextStyle(
+                            fontSize: isWide ? 10.5 : 10,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 1.4,
                             color: AppTheme.textSecondary,
@@ -54,8 +57,8 @@ class ContentRail extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 17,
+                      style: TextStyle(
+                        fontSize: isWide ? 19.5 : 17,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.textPrimary,
                       ),
@@ -75,7 +78,7 @@ class ContentRail extends StatelessWidget {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Lihat Semua', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      Text('Lihat Semua', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                       SizedBox(width: 2),
                       Icon(Icons.chevron_right_rounded, size: 16),
                     ],
@@ -84,26 +87,28 @@ class ContentRail extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         SizedBox(
-          height: landscape ? 172 : 242,
+          height: isWide ? (landscape ? 196 : 272) : (landscape ? 172 : 242),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            cacheExtent: 260,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            clipBehavior: Clip.hardEdge,
+            cacheExtent: 320,
+            padding: EdgeInsets.symmetric(horizontal: hPad),
             itemCount: items.length > 20 ? 20 : items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            separatorBuilder: (_, _) => SizedBox(width: isWide ? 16 : 12),
             itemBuilder: (context, index) {
               final item = items[index];
               return MediaCard(
                 item: item,
                 landscape: landscape,
+                width: cardW,
                 onTap: () => onItemTap(item),
               );
             },
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: isWide ? 24 : 20),
       ],
     );
   }

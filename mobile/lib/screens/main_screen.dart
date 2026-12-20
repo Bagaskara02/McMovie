@@ -175,7 +175,9 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= 680;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final isWide = screenW >= 680;
+    final isExtraWide = screenW >= 980;
     final pages = [
       _buildHomeTab(),
       _buildMoviesTab(),
@@ -187,71 +189,202 @@ class _MainScreenState extends State<MainScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bgObsidian,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgObsidian.withValues(alpha: 0.92),
+        backgroundColor: AppTheme.bgBlack,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
-        title: const Text(
-          'McMovies.',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            color: Colors.white,
-          ),
+        toolbarHeight: isWide ? 64 : kToolbarHeight,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: AppTheme.borderHairline),
+        ),
+        title: Row(
+          children: [
+            const Text(
+              'McMovies.',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                color: Colors.white,
+              ),
+            ),
+            if (isWide) ...[
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentRed.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppTheme.accentRed.withValues(alpha: 0.35)),
+                ),
+                child: const Text(
+                  '4K • HD',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: Color(0xFFFCA5A5),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
-          IconButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const LibraryScreen()),
-            ).then((_) async {
-              final hist = await StorageService.getHistory();
-              if (mounted) setState(() => _history = hist);
-            }),
-            icon: const Icon(Icons.bookmark_outline_rounded, color: Colors.white),
-            tooltip: 'Koleksi Saya',
-          ),
-          IconButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SearchScreen()),
+          if (isWide) ...[
+            GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SearchScreen()),
+              ),
+              child: Container(
+                width: isExtraWide ? 280 : 210,
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceCard,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppTheme.borderHairline),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 18, color: AppTheme.textSecondary),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Cari film, series, drakor...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            icon: const Icon(Icons.search_rounded, color: Colors.white),
-            tooltip: 'Cari',
-          ),
-          const SizedBox(width: 4),
+            const SizedBox(width: 10),
+            TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LibraryScreen()),
+              ).then((_) async {
+                final hist = await StorageService.getHistory();
+                if (mounted) setState(() => _history = hist);
+              }),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                backgroundColor: AppTheme.surfaceCard,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: AppTheme.borderHairline),
+                ),
+              ),
+              icon: const Icon(Icons.bookmark_rounded, size: 17),
+              label: const Text(
+                'Koleksi',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 16),
+          ] else ...[
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LibraryScreen()),
+              ).then((_) async {
+                final hist = await StorageService.getHistory();
+                if (mounted) setState(() => _history = hist);
+              }),
+              icon: const Icon(Icons.bookmark_outline_rounded, color: Colors.white),
+              tooltip: 'Koleksi Saya',
+            ),
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SearchScreen()),
+              ),
+              icon: const Icon(Icons.search_rounded, color: Colors.white),
+              tooltip: 'Cari',
+            ),
+            const SizedBox(width: 4),
+          ],
         ],
       ),
       body: isWide
           ? Row(
               children: [
-                NavigationRail(
-                  selectedIndex: _navIndex,
-                  onDestinationSelected: (idx) => setState(() => _navIndex = idx),
-                  backgroundColor: AppTheme.bgBlack,
-                  indicatorColor: Colors.white.withValues(alpha: 0.14),
-                  selectedIconTheme: const IconThemeData(color: Colors.white),
-                  unselectedIconTheme: const IconThemeData(color: AppTheme.textMuted),
-                  selectedLabelTextStyle: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                Material(
+                  color: AppTheme.bgBlack,
+                  child: NavigationRail(
+                    selectedIndex: _navIndex,
+                    extended: isExtraWide,
+                    minWidth: 80,
+                    minExtendedWidth: 204,
+                    onDestinationSelected: (idx) => setState(() => _navIndex = idx),
+                    backgroundColor: AppTheme.bgBlack,
+                    useIndicator: true,
+                    indicatorColor: Colors.white.withValues(alpha: 0.14),
+                    indicatorShape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    selectedIconTheme: const IconThemeData(color: Colors.white, size: 23),
+                    unselectedIconTheme: const IconThemeData(color: AppTheme.textMuted, size: 22),
+                    selectedLabelTextStyle: TextStyle(
+                      color: Colors.white,
+                      fontSize: isExtraWide ? 13.5 : 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    unselectedLabelTextStyle: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: isExtraWide ? 13 : 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    labelType: isExtraWide
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.home_outlined),
+                        selectedIcon: Icon(Icons.home_rounded),
+                        label: Text('Beranda'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.movie_outlined),
+                        selectedIcon: Icon(Icons.movie_rounded),
+                        label: Text('Film'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.tv_outlined),
+                        selectedIcon: Icon(Icons.tv_rounded),
+                        label: Text('Series'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.local_fire_department_outlined),
+                        selectedIcon: Icon(Icons.local_fire_department_rounded),
+                        label: Text('Indonesia'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.translate_rounded),
+                        selectedIcon: Icon(Icons.translate_rounded),
+                        label: Text('Dub & Asia'),
+                      ),
+                    ],
                   ),
-                  unselectedLabelTextStyle: const TextStyle(
-                    color: AppTheme.textMuted,
-                    fontSize: 11,
-                  ),
-                  labelType: NavigationRailLabelType.all,
-                  destinations: const [
-                    NavigationRailDestination(icon: Icon(Icons.home_rounded), label: Text('Beranda')),
-                    NavigationRailDestination(icon: Icon(Icons.movie_outlined), label: Text('Film')),
-                    NavigationRailDestination(icon: Icon(Icons.tv_rounded), label: Text('Series')),
-                    NavigationRailDestination(icon: Icon(Icons.local_fire_department_rounded), label: Text('Indonesia')),
-                    NavigationRailDestination(icon: Icon(Icons.translate_rounded), label: Text('Dub & Asia')),
-                  ],
                 ),
-                const VerticalDivider(width: 1, color: AppTheme.borderHairline),
+                const VerticalDivider(width: 1, thickness: 1, color: AppTheme.borderHairline),
                 Expanded(
-                  child: IndexedStack(index: _navIndex, children: pages),
+                  child: ClipRect(
+                    child: Container(
+                      color: AppTheme.bgObsidian,
+                      child: IndexedStack(index: _navIndex, children: pages),
+                    ),
+                  ),
                 ),
               ],
             )
@@ -620,11 +753,13 @@ class _GridPageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 680;
+    final hPad = isWide ? 24.0 : 16.0;
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: EdgeInsets.fromLTRB(hPad, isWide ? 20 : 12, hPad, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -747,13 +882,13 @@ class _GridPageScaffold extends StatelessWidget {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 16),
             sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 155,
-                childAspectRatio: 0.54,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 16,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: isWide ? 185 : 155,
+                childAspectRatio: isWide ? 0.57 : 0.54,
+                crossAxisSpacing: isWide ? 16 : 12,
+                mainAxisSpacing: isWide ? 20 : 16,
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, idx) {

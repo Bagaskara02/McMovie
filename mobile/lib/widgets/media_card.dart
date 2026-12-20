@@ -51,8 +51,8 @@ class MediaCard extends StatelessWidget {
                       CachedNetworkImage(
                         imageUrl: imgUrl,
                         fit: BoxFit.cover,
-                        filterQuality: FilterQuality.low,
-                        memCacheWidth: landscape ? 360 : 240,
+                        filterQuality: FilterQuality.medium,
+                        memCacheWidth: landscape ? 520 : 340,
                         placeholder: (_, _) => Container(color: AppTheme.surfaceCard),
                         errorWidget: (_, _, _) => Container(
                           color: AppTheme.surfaceCard,
@@ -84,29 +84,33 @@ class MediaCard extends StatelessWidget {
                       Positioned(
                         top: 6,
                         left: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: item.isDubIndo
-                                ? AppTheme.accentEmerald
-                                : Colors.black.withValues(alpha: 0.78),
-                            borderRadius: BorderRadius.circular(6),
-                            border: item.isDubIndo
-                                ? null
-                                : Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                          ),
-                          child: Text(
-                            showAudioLabel
-                                ? (item.isDubIndo
-                                    ? 'DUB INDO'
-                                    : (item.isSeries ? 'SUB INDO • SERIES' : 'SUB INDO • FILM'))
-                                : item.badge,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: item.isDubIndo ? Colors.black : Colors.white,
+                        right: 6,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: item.isDubIndo
+                                  ? AppTheme.accentEmerald
+                                  : Colors.black.withValues(alpha: 0.82),
+                              borderRadius: BorderRadius.circular(6),
+                              border: item.isDubIndo
+                                  ? null
+                                  : Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                            ),
+                            child: Text(
+                              showAudioLabel
+                                  ? (item.isDubIndo
+                                      ? 'DUB INDO'
+                                      : (item.isSeries ? 'SUB INDO • SERIES' : 'SUB INDO • FILM'))
+                                  : item.badge,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: item.isDubIndo ? Colors.black : Colors.white,
+                              ),
                             ),
                           ),
                         ),
