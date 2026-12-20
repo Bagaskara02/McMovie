@@ -420,7 +420,7 @@ class ApiService {
       'first_air_date.gte': minDate,
       'first_air_date.lte': maxDate,
       'sort_by': 'popularity.desc',
-      'vote_count.gte': '5',
+      'vote_count.gte': '15',
       'language': 'en-US',
     });
     return ((data?['results'] as List?) ?? [])
@@ -1426,9 +1426,28 @@ class ApiService {
     }
 
     await Future.wait([loadGranite(), loadOpenSubtitles()]);
+
+    // If no native Indonesian subtitle exists (or as reliable ISP-safe backup for English-only K-Dramas),
+    // synthesize a synced Indonesian track via on-device Google Translate from the best English reference track.
+    final hasIndo = out.any((s) => s.lang == 'id');
+    final engTracks = out.where((s) => s.lang == 'en').toList();
+    if (engTracks.isNotEmpty) {
+      final bestEng = engTracks.first;
+      addSub(
+        hasIndo ? 'Indonesia (Auto-Terjemah Cadangan)' : 'Indonesia (Auto-Terjemah)',
+        'translate://id/${bestEng.url}',
+        'id',
+      );
+    }
+
     out.sort((a, b) {
-      int rank(String l) => l == 'id' ? 0 : (l == 'en' ? 1 : 2);
-      return rank(a.lang).compareTo(rank(b.lang));
+      int rank(SubtitleItem s) {
+        if (s.lang == 'id' && !s.url.startsWith('translate://')) return 0;
+        if (s.lang == 'id') return 1;
+        if (s.lang == 'en') return 2;
+        return 3;
+      }
+      return rank(a).compareTo(rank(b));
     });
     return out;
   }
@@ -1510,20 +1529,104 @@ class ApiService {
 
   static Future<String?> fetchVttText(String url) async {
     try {
-      final headers = Map<String, String>.from(AppConstants.apiHeaders);
+      if (url.startsWith('translate://id/')) {
+        final srcUrl = url.substring('translate://id/'.length);
+        final engVtt = await fetchVttText(srcUrl);
+        if (engVtt == null || engVtt.trim().isEmpty) return null;
+        return await _translateVttToIndonesian(engVtt);
+      }
+
+      final headers = <String, String>{
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      };
       if (url.contains('vdrk.site')) {
         headers['Referer'] = 'https://vidora.ac/';
-        headers['User-Agent'] =
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+      } else if (url.startsWith(AppConstants.baseApiUrl)) {
+        headers.addAll(AppConstants.apiHeaders);
       }
       final res = await http
           .get(Uri.parse(Uri.encodeFull(url)), headers: headers)
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return _normalizeSubtitleToVtt(res.body);
       }
     } catch (_) {}
     return null;
+  }
+
+  static Future<String> _translateVttToIndonesian(String vtt) async {
+    final blocks = vtt.split(RegExp(r'\n{2,}'));
+    final cueIndices = <int>[];
+    final cueHeaders = <int, String>{};
+    final cueTexts = <int, String>{};
+
+    for (int i = 0; i < blocks.length; i++) {
+      final lines = blocks[i].split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+      final tsIdx = lines.indexWhere((l) => l.contains('-->'));
+      if (tsIdx == -1 || tsIdx + 1 >= lines.length) continue;
+      final text = lines.sublist(tsIdx + 1).join(' ').replaceAll(RegExp(r'<[^>]+>'), '').trim();
+      if (text.isEmpty) continue;
+      cueIndices.add(i);
+      cueHeaders[i] = lines[tsIdx];
+      cueTexts[i] = text;
+    }
+
+    if (cueIndices.isEmpty) return vtt;
+
+    final translatedMap = <int, String>{};
+    const batchSize = 25;
+    final batches = <List<int>>[];
+    for (int i = 0; i < cueIndices.length; i += batchSize) {
+      final end = (i + batchSize < cueIndices.length) ? i + batchSize : cueIndices.length;
+      batches.add(cueIndices.sublist(i, end));
+    }
+
+    Future<void> translateBatch(List<int> batch) async {
+      final joined = batch.map((idx) => cueTexts[idx]!.replaceAll('\n', ' ')).join('\n@@@\n');
+      try {
+        final uri = Uri.https('translate.googleapis.com', '/translate_a/single', {
+          'client': 'gtx',
+          'sl': 'auto',
+          'tl': 'id',
+          'dt': 't',
+          'q': joined,
+        });
+        final res = await http
+            .get(uri, headers: const {'User-Agent': 'Mozilla/5.0'})
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode != 200) return;
+        final parsed = jsonDecode(res.body);
+        if (parsed is! List || parsed.isEmpty || parsed[0] is! List) return;
+        final sb = StringBuffer();
+        for (final seg in parsed[0] as List) {
+          if (seg is List && seg.isNotEmpty && seg[0] is String) {
+            sb.write(seg[0] as String);
+          }
+        }
+        final parts = sb.toString().split(RegExp(r'\s*@{2,3}\s*'));
+        for (int k = 0; k < batch.length; k++) {
+          final tr = (k < parts.length && parts[k].trim().isNotEmpty)
+              ? parts[k].trim()
+              : cueTexts[batch[k]]!;
+          translatedMap[batch[k]] = tr;
+        }
+      } catch (_) {}
+    }
+
+    // Run 4 batches concurrently for fast full-episode translation (~2-3s)
+    for (int i = 0; i < batches.length; i += 4) {
+      final end = (i + 4 < batches.length) ? i + 4 : batches.length;
+      await Future.wait(batches.sublist(i, end).map(translateBatch));
+    }
+
+    final out = StringBuffer('WEBVTT\n\n');
+    for (final idx in cueIndices) {
+      out.writeln(cueHeaders[idx]);
+      out.writeln(translatedMap[idx] ?? cueTexts[idx]);
+      out.writeln();
+    }
+    return out.toString();
   }
 
   static String _normalizeSubtitleToVtt(String raw) {

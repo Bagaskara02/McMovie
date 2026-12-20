@@ -580,7 +580,7 @@ export const TmdbService = {
       'first_air_date.gte': minDate,
       'first_air_date.lte': maxDate,
       sort_by: 'popularity.desc',
-      'vote_count.gte': '5',
+      'vote_count.gte': '15',
       language: 'en-US',
       page,
     });
@@ -606,7 +606,7 @@ export const TmdbService = {
     const data = await tmdbFetch('/discover/tv', {
       with_original_language: 'zh',
       sort_by: 'popularity.desc',
-      'vote_count.gte': '5',
+      'vote_count.gte': '15',
       language: 'en-US',
       page,
     });

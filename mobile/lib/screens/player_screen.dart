@@ -809,7 +809,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     String? engUrl;
     for (int i = 0; i < _subtitles.length; i++) {
       final s = _subtitles[i];
-      if ((s.lang == 'id' || s.label.toLowerCase().contains('indo')) && indoIndices.length < 5) {
+      if (!s.url.startsWith('translate://') &&
+          (s.lang == 'id' || s.label.toLowerCase().contains('indo')) &&
+          indoIndices.length < 5) {
         indoIndices.add(i);
       } else if (engUrl == null && s.lang == 'en') {
         engUrl = s.url;
@@ -900,10 +902,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       return;
     }
-    final sub = _subtitles[subIdx];
-    final parsed = await _fetchCuesCached(sub.url);
+    var chosenIdx = subIdx;
+    var sub = _subtitles[chosenIdx];
+    var parsed = await _fetchCuesCached(sub.url);
+    if (parsed.isEmpty && sub.lang == 'id') {
+      for (int i = 0; i < _subtitles.length; i++) {
+        if (i == chosenIdx || _subtitles[i].lang != 'id') continue;
+        final fallbackParsed = await _fetchCuesCached(_subtitles[i].url);
+        if (fallbackParsed.isNotEmpty) {
+          chosenIdx = i;
+          sub = _subtitles[i];
+          parsed = fallbackParsed;
+          break;
+        }
+      }
+    }
     if (!mounted || subIdx != _activeSubtitleIndex) return;
     setState(() {
+      _activeSubtitleIndex = chosenIdx;
       _autoSubOffsetSec = sub.autoOffsetSec;
       _cues = parsed;
       _activeCueText = _lookupCueText(ctrl?.value.position ?? Duration.zero);
