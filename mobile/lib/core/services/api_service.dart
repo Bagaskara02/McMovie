@@ -1619,16 +1619,24 @@ class ApiService {
       }
     }
 
-    // Prioritize:
-    // - Clean 4K/1080p Nova (Original language) first for movies & WEB-DL series
-    // - Indomax (TRUE Korean Ori / Sub Indo) above mislabeled 720p Vidrock mirrors for K-Dramas
+    if (subtitles.isEmpty && !item.isDubIndo) {
+      final fallbackSubs = await fallbackSubsFuture;
+      subtitles.addAll(fallbackSubs);
+    }
+
+    final hasSoftSubs = subtitles.any((s) => s.lang == 'id');
+
+    // Prioritize CLEAN original video (no burned-in hardsubs) + our own soft-subtitles first!
+    // Only promote Indomax (which may have burned-in subs) when no soft-subtitle exists yet (e.g. brand-new Tantara).
     sources.sort((a, b) {
       int rankSource(StreamSource s) {
         var score = 0;
         final isKo = origLang == 'ko';
         final q = (s.quality ?? '').toLowerCase();
         if (s.label.contains(' Ori')) score += 50;
-        if (isKo && s.provider == 'indomax') score += 35;
+        if (s.provider == 'indomax') {
+          score += (!hasSoftSubs && isKo) ? 40 : -30;
+        }
         if (q.contains('4k') || q.contains('2160')) {
           score += 25;
         } else if (q.contains('1080')) {
@@ -1644,11 +1652,6 @@ class ApiService {
       }
       return rankSource(b).compareTo(rankSource(a));
     });
-
-    if (subtitles.isEmpty && !item.isDubIndo) {
-      final fallbackSubs = await fallbackSubsFuture;
-      subtitles.addAll(fallbackSubs);
-    }
 
     return (streams: sources, subtitles: subtitles);
   }
