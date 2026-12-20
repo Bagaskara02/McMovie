@@ -82,6 +82,7 @@ class MediaItem {
   final String? subTmdbId;
   final String title;
   final String originalTitle;
+  final String originalLanguage;
   final String mediaType; // 'movie' | 'tv'
   final String overview;
   final String posterUrl;
@@ -107,6 +108,7 @@ class MediaItem {
     this.subTmdbId,
     required this.title,
     this.originalTitle = '',
+    this.originalLanguage = '',
     this.mediaType = 'movie',
     this.overview = '',
     this.posterUrl = '',
@@ -163,6 +165,7 @@ class MediaItem {
       tmdbId: (json['id'] ?? '').toString(),
       title: title,
       originalTitle: orig,
+      originalLanguage: ((json['original_language'] ?? '') as String).trim().toLowerCase(),
       mediaType: mType == 'tv' ? 'tv' : 'movie',
       overview: ((json['overview'] ?? '') as String).trim(),
       posterUrl: poster.isNotEmpty
@@ -192,6 +195,7 @@ class MediaItem {
         'tmdbId': tmdbId,
         'title': title,
         'originalTitle': originalTitle,
+        'originalLanguage': originalLanguage,
         'mediaType': mediaType,
         'overview': overview,
         'posterUrl': posterUrl,
@@ -212,6 +216,7 @@ class MediaItem {
       tmdbId: json['tmdbId']?.toString(),
       title: (json['title'] ?? '').toString(),
       originalTitle: (json['originalTitle'] ?? '').toString(),
+      originalLanguage: (json['originalLanguage'] ?? '').toString(),
       mediaType: (json['mediaType'] ?? 'movie').toString(),
       overview: (json['overview'] ?? '').toString(),
       posterUrl: (json['posterUrl'] ?? '').toString(),

@@ -1545,6 +1545,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   String _formatSourceQualityTitle(StreamSource s) {
     final q = (s.quality ?? '').toLowerCase();
+    if (q.contains('4k') || q.contains('2160')) return '4K Ultra HD';
     if (q.contains('1080')) return '1080p Full HD';
     if (q.contains('720')) return '720p HD';
     if (q.contains('480')) return '480p SD';

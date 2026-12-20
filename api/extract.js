@@ -399,7 +399,7 @@ async function extractFromVidrock(tmdbId, type, season, episode) {
     if (!json || typeof json !== 'object') return null;
 
     const candidates = [];
-    const srvRank = { Astra: 138, Nova: 136, Lyra: 134, Elara: 130, Vega: 128 };
+    const srvRank = { Nova: 145, Astra: 138, Atlas: 136, Lyra: 134, Vega: 130, Elara: 128, Aether: 126 };
     for (const [srv, entry] of Object.entries(json)) {
       if (!entry || typeof entry !== 'object' || !entry.url) continue;
       let decodedUrl = '';

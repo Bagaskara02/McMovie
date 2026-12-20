@@ -971,11 +971,33 @@ class ApiService {
     return utf8.decode(plain);
   }
 
+  static bool _matchesOriginalLanguage(String streamLang, String origLang) {
+    final l = streamLang.toLowerCase();
+    final o = origLang.toLowerCase();
+    if (l.contains('original')) return true;
+    switch (o) {
+      case 'ko':
+        return l.contains('korean') || l.contains('korea');
+      case 'ja':
+        return l.contains('japanese') || l.contains('japan');
+      case 'zh':
+      case 'cn':
+        return l.contains('chinese') || l.contains('mandarin') || l.contains('cantonese');
+      case 'id':
+        return l.contains('indo');
+      case 'en':
+        return l.contains('english');
+      default:
+        return false;
+    }
+  }
+
   static Future<List<StreamSource>> _extractFromVidrock(
     String? tmdbId, {
     required bool isSeries,
     int season = 1,
     int episode = 1,
+    String originalLanguage = '',
   }) async {
     if (tmdbId == null || !RegExp(r'^\d+$').hasMatch(tmdbId)) return [];
     const ua =
@@ -1000,9 +1022,20 @@ class ApiService {
         String type,
         String lang,
         bool isRegionalDub,
+        bool isOrigLang,
         int rank,
       })>[];
-      const rankMap = {'Astra': 5, 'Nova': 4, 'Lyra': 3, 'Elara': 2, 'Vega': 1};
+      // Nova serves true 4K/1080p multi-variant HLS; Astra/Atlas serve fast HD/1080p
+      const rankMap = {
+        'Nova': 8,
+        'Astra': 6,
+        'Atlas': 5,
+        'Lyra': 4,
+        'Vega': 3,
+        'Elara': 2,
+        'Aether': 2,
+        'Solara': 1,
+      };
 
       for (final entry in decodedJson.entries) {
         final srv = entry.key.toString();
@@ -1014,7 +1047,7 @@ class ApiService {
         } catch (_) {
           continue;
         }
-        if (!decUrl.startsWith('http') || decUrl.contains('cdn2.ngcloud.app')) {
+        if (!decUrl.startsWith('http')) {
           continue;
         }
         final lang = (val['language'] ?? 'Original').toString().trim();
@@ -1022,14 +1055,17 @@ class ApiService {
           r'\b(hindi|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi)\b',
           caseSensitive: false,
         ).hasMatch(lang);
+        final isOrig = originalLanguage.isNotEmpty &&
+            _matchesOriginalLanguage(lang, originalLanguage);
         final rawType = (val['type'] ?? 'hls').toString().toLowerCase();
         var score = rankMap[srv] ?? 0;
+        if (isOrig) score += 50;
         if (decUrl.contains('/1080/')) {
-          score += 10;
+          score += 12;
         } else if (decUrl.contains('/480/')) {
-          score -= 10;
+          score -= 12;
         } else if (decUrl.contains('/360/')) {
-          score -= 15;
+          score -= 18;
         }
         candidates.add((
           srv: srv,
@@ -1037,6 +1073,7 @@ class ApiService {
           type: (rawType == 'mp4' && !decUrl.contains('.m3u8')) ? 'mp4' : 'hls',
           lang: lang,
           isRegionalDub: isRegional,
+          isOrigLang: isOrig,
           rank: score,
         ));
       }
@@ -1046,48 +1083,59 @@ class ApiService {
         return b.rank.compareTo(a.rank);
       });
 
-      final results = <StreamSource>[];
-      for (final c in candidates.take(6)) {
-        try {
-          final check = await http
-              .get(
-                Uri.parse(c.url),
-                headers: {
-                  'User-Agent': ua,
-                  'Referer': 'https://vidrock.net/',
-                  'Origin': 'https://vidrock.net',
-                },
-              )
-              .timeout(const Duration(seconds: 3));
-          if (check.statusCode != 200) continue;
-          if (c.type == 'hls' && !check.body.trimLeft().startsWith('#EXTM3U')) {
-            continue;
+      // Verify top 6 candidates IN PARALLEL for fast loading (~1-2s instead of sequential 18s)
+      final checked = await Future.wait(
+        candidates.take(6).map((c) async {
+          try {
+            final check = await http
+                .get(
+                  Uri.parse(c.url),
+                  headers: {
+                    'User-Agent': ua,
+                    'Referer': 'https://vidrock.net/',
+                    'Origin': 'https://vidrock.net',
+                  },
+                )
+                .timeout(const Duration(seconds: 5));
+            if (check.statusCode != 200) return null;
+            final body = check.body;
+            if (c.type == 'hls' && !body.trimLeft().startsWith('#EXTM3U')) {
+              return null;
+            }
+            var maxH = 0;
+            for (final m in RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).allMatches(body)) {
+              final h = int.tryParse(m.group(1)!) ?? 0;
+              if (h > maxH) maxH = h;
+            }
+            final detectedQuality = maxH >= 2000
+                ? '4K'
+                : maxH >= 1000 || c.url.contains('/1080/')
+                    ? '1080p'
+                    : maxH >= 700 || c.url.contains('/720/')
+                        ? '720p'
+                        : maxH >= 460 || c.url.contains('/480/')
+                            ? '480p'
+                            : 'HD';
+            final origTag = c.isOrigLang ? ' Ori' : '';
+            return StreamSource(
+              id: 'vidrock_client_${c.srv.toLowerCase()}',
+              label: 'Global ${c.srv} (${c.lang}$origTag)',
+              url: c.url,
+              type: c.type,
+              provider: 'vidrock',
+              quality: detectedQuality,
+              headers: const {
+                'User-Agent': ua,
+                'Referer': 'https://vidrock.net/',
+                'Origin': 'https://vidrock.net',
+              },
+            );
+          } catch (_) {
+            return null;
           }
-          final detectedQuality = c.url.contains('/1080/')
-              ? '1080p'
-              : c.url.contains('/720/')
-                  ? '720p'
-                  : c.url.contains('/480/')
-                      ? '480p'
-                      : 'HD';
-          results.add(StreamSource(
-            id: 'vidrock_client_${c.srv.toLowerCase()}',
-            label: 'Global ${c.srv} (${c.lang})',
-            url: c.url,
-            type: c.type,
-            provider: 'vidrock',
-            quality: detectedQuality,
-            headers: const {
-              'User-Agent': ua,
-              'Referer': 'https://vidrock.net/',
-              'Origin': 'https://vidrock.net',
-            },
-          ));
-        } catch (_) {
-          // Skip failing mirror
-        }
-      }
-      return results;
+        }),
+      );
+      return checked.whereType<StreamSource>().toList();
     } catch (e) {
       debugPrint('vidrock extract error: $e');
       return [];
@@ -1184,6 +1232,18 @@ class ApiService {
     final sources = <StreamSource>[];
     final subtitles = <SubtitleItem>[];
 
+    var origLang = item.originalLanguage.trim().toLowerCase();
+    if (origLang.isEmpty) {
+      final b = item.badge.toLowerCase();
+      if (b.contains('drakor') || b.contains('k-drama') || b.contains('korea')) {
+        origLang = 'ko';
+      } else if (b.contains('anime')) {
+        origLang = 'ja';
+      } else if (b.contains('c-drama')) {
+        origLang = 'zh';
+      }
+    }
+
     final Future<StreamSource?> vixFuture = !item.isDubIndo
         ? _extractFromVixSrc(
             item.tmdbId,
@@ -1199,8 +1259,18 @@ class ApiService {
             isSeries: item.isSeries,
             season: season,
             episode: episode,
+            originalLanguage: origLang,
           )
         : Future<List<StreamSource>>.value(const []);
+
+    final Future<List<SubtitleItem>> fallbackSubsFuture = !item.isDubIndo
+        ? fetchFallbackSubtitles(
+            item.tmdbId ?? item.id,
+            isSeries: item.isSeries,
+            season: season,
+            episode: episode,
+          )
+        : Future<List<SubtitleItem>>.value(const []);
 
     // Resolve Dub Indo direct URLs (validating 302 redirects on files.indodub.my.id)
     final directCandidates = [
@@ -1249,7 +1319,7 @@ class ApiService {
         if (item.provider.isNotEmpty && item.provider != 'tmdb') 'provider': item.provider,
       };
       final uri = Uri.parse('${AppConstants.baseApiUrl}/api/extract').replace(queryParameters: qp);
-      final res = await http.get(uri, headers: AppConstants.apiHeaders).timeout(const Duration(seconds: 15));
+      final res = await http.get(uri, headers: AppConstants.apiHeaders).timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final rawStreams = (data['streams'] as List?) ?? [];
@@ -1304,25 +1374,30 @@ class ApiService {
       sources.add(vixSource);
     }
 
-    // Prioritize 1080p / non-480p streams first when backend is offline
+    // Prioritize Original audio + 4K/1080p streams first
     sources.sort((a, b) {
-      int rankQuality(StreamSource s) {
+      int rankSource(StreamSource s) {
+        var score = 0;
+        if (s.label.contains(' Ori)')) score += 50;
         final q = (s.quality ?? '').toLowerCase();
-        if (q.contains('1080')) return 3;
-        if (q.contains('720')) return 1;
-        if (q.contains('480') || q.contains('360')) return 0;
-        return 2; // 'HD' / adaptive master
+        if (q.contains('4k') || q.contains('2160')) {
+          score += 20;
+        } else if (q.contains('1080')) {
+          score += 15;
+        } else if (q.contains('720')) {
+          score += 5;
+        } else if (q.contains('480') || q.contains('360')) {
+          score += 0;
+        } else {
+          score += 10; // 'HD' / adaptive master
+        }
+        return score;
       }
-      return rankQuality(b).compareTo(rankQuality(a));
+      return rankSource(b).compareTo(rankSource(a));
     });
 
     if (subtitles.isEmpty && !item.isDubIndo) {
-      final fallbackSubs = await fetchFallbackSubtitles(
-        item.tmdbId ?? item.id,
-        isSeries: item.isSeries,
-        season: season,
-        episode: episode,
-      );
+      final fallbackSubs = await fallbackSubsFuture;
       subtitles.addAll(fallbackSubs);
     }
 

@@ -51,6 +51,9 @@ class _DetailScreenState extends State<DetailScreen> {
             originalTitle: detailed.originalTitle.isNotEmpty
                 ? detailed.originalTitle
                 : _item.originalTitle,
+            originalLanguage: detailed.originalLanguage.isNotEmpty
+                ? detailed.originalLanguage
+                : _item.originalLanguage,
             mediaType: _item.mediaType,
             overview: detailed.overview.isNotEmpty ? detailed.overview : _item.overview,
             posterUrl: detailed.posterUrl.isNotEmpty ? detailed.posterUrl : _item.posterUrl,
