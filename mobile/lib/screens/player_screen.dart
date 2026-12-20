@@ -1006,6 +1006,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         _applySubtitleToController(_controller, -1);
                       },
                     ),
+                    if (_subtitles.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: AppTheme.borderHairline),
+                        ),
+                        tileColor: AppTheme.bgObsidian,
+                        leading: const Icon(Icons.refresh_rounded, color: AppTheme.accentEmerald),
+                        title: const Text(
+                          'Cari / Muat Ulang Subtitle Indonesia',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: const Text(
+                          'Ketuk untuk mengambil subtitle dari server global',
+                          style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                        ),
+                        onTap: () async {
+                          final fetched = await ApiService.fetchFallbackSubtitles(
+                            widget.item.tmdbId ?? widget.item.id,
+                            isSeries: widget.item.isSeries,
+                            season: _season,
+                            episode: _episode,
+                          );
+                          if (!mounted) return;
+                          if (fetched.isNotEmpty) {
+                            final idIdx = fetched.indexWhere((s) => s.lang == 'id');
+                            final pick = idIdx >= 0 ? idIdx : 0;
+                            setState(() {
+                              _subtitles = fetched;
+                              _activeSubtitleIndex = pick;
+                              _userPickedSubtitle = false;
+                            });
+                            setSheetState(() {});
+                            await _applySubtitleToController(_controller, pick);
+                          }
+                        },
+                      ),
+                    ],
                     if (_subtitles.isNotEmpty) const SizedBox(height: 8),
                     for (int idx = 0; idx < _subtitles.length; idx++) ...[
                       Builder(
@@ -1470,7 +1510,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  String get _activeResolutionLabel {
+    if (_activeQualityIndex >= 0 && _activeQualityIndex < _qualityVariants.length) {
+      return _qualityVariants[_activeQualityIndex].label;
+    }
+    final h = _controller?.value.size.height.round() ?? 0;
+    if (h >= 2000) return '4K';
+    if (h >= 1000) return '1080p';
+    if (h >= 700) return '720p';
+    if (h >= 460) return '480p';
+    if (h >= 340) return '360p';
+    if (_activeSourceIndex < _sources.length) {
+      final q = (_sources[_activeSourceIndex].quality ?? '').trim();
+      if (q.isNotEmpty && q.toLowerCase() != 'auto') return q;
+    }
+    return 'Kualitas';
+  }
+
+  String _formatSourceQualityTitle(StreamSource s) {
+    final q = (s.quality ?? '').toLowerCase();
+    if (q.contains('1080')) return '1080p Full HD';
+    if (q.contains('720')) return '720p HD';
+    if (q.contains('480')) return '480p SD';
+    if (q.contains('360')) return '360p';
+    return 'HD (Adaptif / 1080p)';
+  }
+
   void _showQualitySheet() {
+    final liveRes = _activeResolutionLabel;
     showModalBottomSheet(
       context: context,
       backgroundColor: AppTheme.surfaceCard,
@@ -1488,9 +1555,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Kualitas & Resolusi',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                Text(
+                  'Kualitas & Resolusi${liveRes != 'Kualitas' ? ' ($liveRes)' : ''}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 12),
                 ListTile(
@@ -1514,13 +1581,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ? AppTheme.accentEmerald
                         : Colors.white70,
                   ),
-                  title: const Text(
-                    'Auto (Terbaik)',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  title: Text(
+                    'Auto (Terbaik${liveRes != 'Kualitas' ? ' • $liveRes' : ''})',
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
                     _qualityVariants.isEmpty
-                        ? 'Resolusi adaptif bawaan server aktif'
+                        ? 'Resolusi aktif saat ini: $liveRes'
                         : 'Menyesuaikan kecepatan internet otomatis',
                     style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                   ),
@@ -1579,6 +1646,65 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       );
                     },
                   ),
+                ],
+                if (_qualityVariants.isEmpty && _sources.length > 1) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Pilihan Resolusi Server Lainnya',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (int sIdx = 0; sIdx < _sources.length; sIdx++) ...[
+                    Builder(
+                      builder: (_) {
+                        final src = _sources[sIdx];
+                        final active = sIdx == _activeSourceIndex;
+                        return ListTile(
+                          dense: true,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: active ? Colors.white : AppTheme.borderHairline,
+                            ),
+                          ),
+                          tileColor: active
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : AppTheme.bgObsidian,
+                          leading: Icon(
+                            active
+                                ? Icons.check_circle_rounded
+                                : Icons.high_quality_rounded,
+                            color: active ? AppTheme.accentEmerald : Colors.white70,
+                          ),
+                          title: Text(
+                            _formatSourceQualityTitle(src),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            src.label,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetCtx);
+                            if (sIdx != _activeSourceIndex) {
+                              _initControllerAt(sIdx);
+                            }
+                          },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 ],
               ],
             ),
@@ -2177,13 +2303,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       const SizedBox(width: 8),
                                       _PlayerActionPill(
                                         icon: Icons.high_quality_rounded,
-                                        label: (_activeQualityIndex >= 0 &&
-                                                _activeQualityIndex <
-                                                    _qualityVariants.length)
-                                            ? _qualityVariants[_activeQualityIndex]
-                                                .label
-                                            : 'Kualitas',
-                                        active: _activeQualityIndex >= 0,
+                                        label: _activeResolutionLabel,
+                                        active: _activeQualityIndex >= 0 ||
+                                            _activeResolutionLabel != 'Kualitas',
                                         onTap: _showQualitySheet,
                                       ),
                                       const SizedBox(width: 8),
@@ -2195,15 +2317,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                           setState(() => _fitMode = VideoFitMode.values[nextIdx]);
                                         },
                                       ),
-                                      if (_subtitles.isNotEmpty) ...[
-                                        const SizedBox(width: 8),
-                                        _PlayerActionPill(
-                                          icon: Icons.closed_caption_rounded,
-                                          label: 'Subtitle',
-                                          active: _activeSubtitleIndex >= 0,
-                                          onTap: _showSubtitlesSheet,
-                                        ),
-                                      ],
+                                      const SizedBox(width: 8),
+                                      _PlayerActionPill(
+                                        icon: Icons.closed_caption_rounded,
+                                        label: 'Subtitle',
+                                        active: _activeSubtitleIndex >= 0,
+                                        onTap: _showSubtitlesSheet,
+                                      ),
                                       if (widget.item.isSeries) ...[
                                         const SizedBox(width: 8),
                                         _PlayerActionPill(

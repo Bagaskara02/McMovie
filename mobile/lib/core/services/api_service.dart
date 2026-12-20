@@ -1317,8 +1317,8 @@ class ApiService {
     });
 
     if (subtitles.isEmpty && !item.isDubIndo) {
-      final fallbackSubs = await _fetchFallbackSubtitles(
-        item.tmdbId,
+      final fallbackSubs = await fetchFallbackSubtitles(
+        item.tmdbId ?? item.id,
         isSeries: item.isSeries,
         season: season,
         episode: episode,
@@ -1329,20 +1329,23 @@ class ApiService {
     return (streams: sources, subtitles: subtitles);
   }
 
-  static Future<List<SubtitleItem>> _fetchFallbackSubtitles(
+  static Future<List<SubtitleItem>> fetchFallbackSubtitles(
     String? tmdbId, {
     required bool isSeries,
     int season = 1,
     int episode = 1,
   }) async {
     if (tmdbId == null || !RegExp(r'^\d+$').hasMatch(tmdbId)) return const [];
+    const chromeUa =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
     final out = <SubtitleItem>[];
     final seenUrls = <String>{};
 
     void addSub(String label, String url, String lang) {
-      if (url.isEmpty || seenUrls.contains(url)) return;
-      seenUrls.add(url);
-      out.add(SubtitleItem(label: label, url: url, lang: lang));
+      final clean = Uri.encodeFull(url.trim());
+      if (clean.isEmpty || seenUrls.contains(clean)) return;
+      seenUrls.add(clean);
+      out.add(SubtitleItem(label: label, url: clean, lang: lang));
     }
 
     Future<void> loadGranite() async {
@@ -1351,11 +1354,11 @@ class ApiService {
             ? 'https://sub.vdrk.site/v1/tv/$tmdbId/$season/$episode'
             : 'https://sub.vdrk.site/v1/movie/$tmdbId';
         final res = await http
-            .get(Uri.parse(endpoint), headers: {
-              'User-Agent': 'Mozilla/5.0',
+            .get(Uri.parse(endpoint), headers: const {
+              'User-Agent': chromeUa,
               'Referer': 'https://vidora.ac/',
             })
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode != 200) return;
         final list = jsonDecode(res.body);
         if (list is! List) return;
@@ -1364,10 +1367,10 @@ class ApiService {
             .where((e) => (e['file'] ?? '').toString().startsWith('http') && e['label'] != null)
             .toList();
         for (final e in valid.where((e) => RegExp(r'indo|bahasa', caseSensitive: false).hasMatch(e['label'].toString())).take(3)) {
-          addSub('Indonesia (${e['label'].toString().trim()})', e['file'].toString().trim(), 'id');
+          addSub('Indonesia (${e['label'].toString().trim()})', e['file'].toString(), 'id');
         }
         for (final e in valid.where((e) => RegExp(r'^english\b', caseSensitive: false).hasMatch(e['label'].toString().trim())).take(2)) {
-          addSub('English (${e['label'].toString().trim()})', e['file'].toString().trim(), 'en');
+          addSub('English (${e['label'].toString().trim()})', e['file'].toString(), 'en');
         }
       } catch (_) {}
     }
@@ -1381,8 +1384,8 @@ class ApiService {
             ? 'https://opensubtitles-v3.strem.io/subtitles/series/$imdbId:$season:$episode.json'
             : 'https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId.json';
         final res = await http
-            .get(Uri.parse(osUrl), headers: {'User-Agent': 'Mozilla/5.0'})
-            .timeout(const Duration(seconds: 4));
+            .get(Uri.parse(osUrl), headers: const {'User-Agent': chromeUa})
+            .timeout(const Duration(seconds: 8));
         if (res.statusCode != 200) return;
         final data = jsonDecode(res.body);
         final raw = (data is Map ? data['subtitles'] : null) as List?;
@@ -1508,14 +1511,14 @@ class ApiService {
   static Future<String?> fetchVttText(String url) async {
     try {
       final headers = Map<String, String>.from(AppConstants.apiHeaders);
-      if (url.contains('sub.vdrk.site')) {
+      if (url.contains('vdrk.site')) {
         headers['Referer'] = 'https://vidora.ac/';
         headers['User-Agent'] =
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
       }
       final res = await http
-          .get(Uri.parse(url), headers: headers)
-          .timeout(const Duration(seconds: 6));
+          .get(Uri.parse(Uri.encodeFull(url)), headers: headers)
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         return _normalizeSubtitleToVtt(res.body);
       }
