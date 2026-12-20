@@ -522,13 +522,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     try {
-      final useProxy = LocalHlsProxy.needsLocalProxy(source.url, source.type);
+      var chosenUrl = source.url;
+      var loadedVariants = <({String label, int height, int bandwidth, String url})>[];
+      var lockedQualityIdx = -1;
+
+      // Pre-load HLS variants and lock to 1080p by default so ExoPlayer ABR never drops 1080p -> 720p -> 480p
+      if (source.type == 'hls') {
+        loadedVariants = await ApiService.fetchHlsQualityVariants(
+          source.url,
+          headers: source.headers ?? AppConstants.apiHeaders,
+        );
+        if (loadedVariants.isNotEmpty) {
+          final idx1080 = loadedVariants.indexWhere((v) => v.height >= 1000 && v.height <= 1200);
+          if (idx1080 >= 0) {
+            lockedQualityIdx = idx1080;
+            chosenUrl = loadedVariants[idx1080].url;
+          } else {
+            final idx720 = loadedVariants.indexWhere((v) => v.height >= 700 && v.height < 1000);
+            if (idx720 >= 0) {
+              lockedQualityIdx = idx720;
+              chosenUrl = loadedVariants[idx720].url;
+            }
+          }
+        }
+      }
+
+      final useProxy = LocalHlsProxy.needsLocalProxy(chosenUrl, source.type);
       final playUrl = useProxy
           ? await LocalHlsProxy.instance.buildProxyUrl(
-              source.url,
+              chosenUrl,
               headers: source.headers ?? AppConstants.apiHeaders,
             )
-          : source.url;
+          : chosenUrl;
       final ctrl = VideoPlayerController.networkUrl(
         Uri.parse(playUrl),
         formatHint: source.type == 'hls' ? VideoFormat.hls : VideoFormat.other,
@@ -559,12 +584,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _resetHideTimer();
 
       setState(() {
+        _qualityVariants = loadedVariants;
+        _activeQualityIndex = lockedQualityIdx;
         _playerReady = true;
         _playerError = false;
       });
-      if (source.type == 'hls') {
-        _loadQualityVariants(index, source);
-      }
     } catch (e) {
       debugPrint('Source ${source.label} failed: $e');
       if (mounted && index + 1 < _sources.length) {
@@ -1476,18 +1500,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _loadQualityVariants(int sourceIndex, StreamSource source) async {
-    final variants = await ApiService.fetchHlsQualityVariants(
-      source.url,
-      headers: source.headers ?? AppConstants.apiHeaders,
-    );
-    if (!mounted || sourceIndex != _activeSourceIndex) return;
-    setState(() {
-      _qualityVariants = variants;
-      _activeQualityIndex = -1;
-    });
   }
 
   Future<void> _switchQuality(int qIdx) async {

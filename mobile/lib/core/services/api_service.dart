@@ -1229,6 +1229,219 @@ class ApiService {
     }
   }
 
+  static Map<String, dynamic>? _decodeVoePayload(String html) {
+    final m = RegExp(
+      r'''<script[^>]*type=["']application/json["'][^>]*>([\s\S]*?)</script>''',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (m == null) return null;
+    try {
+      final arr = jsonDecode(m.group(1)!.trim());
+      if (arr is! List || arr.isEmpty || arr[0] is! String) return null;
+      final raw = arr[0] as String;
+      if (raw.length < 16) return null;
+      final rot13 = raw.replaceAllMapped(RegExp(r'[a-zA-Z]'), (ch) {
+        final code = ch.group(0)!.codeUnitAt(0);
+        final base = code <= 90 ? 65 : 97;
+        return String.fromCharCode(((code - base + 13) % 26) + base);
+      });
+      final stripped = rot13.replaceAll(RegExp(r'@\$|\^\^|~@|%\?|\*~|!!|#&'), '');
+      final b1 = utf8.decode(base64Decode(base64.normalize(stripped)));
+      final shifted = String.fromCharCodes(
+        b1.codeUnits.map((c) => c - 3).toList().reversed,
+      );
+      final decoded = jsonDecode(utf8.decode(base64Decode(base64.normalize(shifted))));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<StreamSource>> _extractFromIndomax(
+    String title, {
+    required bool isSeries,
+    int season = 1,
+    int episode = 1,
+    String originalLanguage = '',
+  }) async {
+    if (title.trim().isEmpty) return const [];
+    const base = 'https://akses16.indomax21.xyz';
+    const ua =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+    try {
+      final slug = title
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9\s]'), '')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), '-');
+      String? targetPageUrl;
+
+      if (isSeries) {
+        final directEp = '$base/eps/$slug-season-$season-episode-$episode/';
+        final directRes = await http
+            .get(Uri.parse(directEp), headers: const {'User-Agent': ua})
+            .timeout(const Duration(seconds: 4));
+        if (directRes.statusCode == 200 && directRes.body.contains('<iframe')) {
+          targetPageUrl = directEp;
+        }
+      }
+
+      if (targetPageUrl == null) {
+        final searchUrl = '$base/?s=${Uri.encodeQueryComponent(title)}';
+        final sRes = await http
+            .get(Uri.parse(searchUrl), headers: const {'User-Agent': ua})
+            .timeout(const Duration(seconds: 5));
+        if (sRes.statusCode != 200) return const [];
+        final allLinks = RegExp(r'''href=["'](https?://akses16\.indomax21\.xyz/[^"']+)["']''')
+            .allMatches(sRes.body)
+            .map((m) => m.group(1)!)
+            .toSet();
+        if (isSeries) {
+          final epRegex = RegExp(
+            'season-$season-episode-$episode(?:/|\$)',
+            caseSensitive: false,
+          );
+          targetPageUrl = allLinks.firstWhere(
+            (u) => u.contains('/eps/') && epRegex.hasMatch(u) && u.toLowerCase().contains(slug.split('-').first),
+            orElse: () => '',
+          );
+          if (targetPageUrl.isEmpty) {
+            final seriesLink = allLinks.firstWhere(
+              (u) => (u.contains('/tv/') || u.contains('/series/')) && u.toLowerCase().contains(slug.split('-').first),
+              orElse: () => '',
+            );
+            if (seriesLink.isNotEmpty) {
+              final sr = await http
+                  .get(Uri.parse(seriesLink), headers: const {'User-Agent': ua})
+                  .timeout(const Duration(seconds: 4));
+              if (sr.statusCode == 200) {
+                targetPageUrl = RegExp(r'''href=["'](https?://akses16\.indomax21\.xyz/eps/[^"']+)["']''')
+                    .allMatches(sr.body)
+                    .map((m) => m.group(1)!)
+                    .firstWhere((u) => epRegex.hasMatch(u), orElse: () => '');
+              }
+            }
+          }
+        } else {
+          targetPageUrl = allLinks.firstWhere(
+            (u) => !u.contains('/eps/') && !u.contains('/category/') && u.toLowerCase().contains(slug.split('-').first),
+            orElse: () => '',
+          );
+        }
+      }
+
+      if (targetPageUrl.isEmpty) return const [];
+      final pageUrls = [
+        targetPageUrl,
+        '$targetPageUrl?player=2',
+        '$targetPageUrl?player=3',
+      ];
+      final pages = await Future.wait(
+        pageUrls.map((u) async {
+          try {
+            final r = await http
+                .get(Uri.parse(u), headers: const {'User-Agent': ua, 'Referer': '$base/'})
+                .timeout(const Duration(seconds: 4));
+            return r.statusCode == 200 ? r.body : '';
+          } catch (_) {
+            return '';
+          }
+        }),
+      );
+
+      final embedUrls = <String>{};
+      for (final html in pages) {
+        for (final m in RegExp(r'''<iframe[^>]+src=["']([^"']+)["']''', caseSensitive: false).allMatches(html)) {
+          final src = m.group(1)!.trim();
+          if (src.startsWith('http') &&
+              (src.contains('voe.') || src.contains('imaxstreams') || src.contains('/e/'))) {
+            embedUrls.add(src);
+          }
+        }
+      }
+
+      final out = <StreamSource>[];
+      await Future.wait(
+        embedUrls.take(3).map((embedUrl) async {
+          try {
+            var res = await http
+                .get(Uri.parse(embedUrl), headers: const {'User-Agent': ua, 'Referer': '$base/'})
+                .timeout(const Duration(seconds: 5));
+            if (res.statusCode >= 400) return;
+            var html = res.body;
+            final redir = RegExp(
+              r'''window\.location\.href\s*=\s*['"](https?://[^'"]+/e/[^'"]+)['"]''',
+              caseSensitive: false,
+            ).firstMatch(html);
+            var finalUrl = embedUrl;
+            if (redir != null && html.length < 3000) {
+              finalUrl = redir.group(1)!;
+              res = await http
+                  .get(Uri.parse(finalUrl), headers: {'User-Agent': ua, 'Referer': embedUrl})
+                  .timeout(const Duration(seconds: 5));
+              if (res.statusCode >= 400) return;
+              html = res.body;
+            }
+
+            final origin = Uri.parse(finalUrl).origin;
+            String? hlsUrl;
+            final voe = _decodeVoePayload(html);
+            if (voe != null && voe['source'] is String && (voe['source'] as String).contains('.m3u8')) {
+              hlsUrl = voe['source'] as String;
+            }
+            if (hlsUrl == null) {
+              final linksM = RegExp(r'var\s+links\s*=\s*(\{[\s\S]*?\});').firstMatch(html);
+              if (linksM != null) {
+                try {
+                  final obj = jsonDecode(linksM.group(1)!);
+                  if (obj is Map) {
+                    for (final k in const ['hls2', 'hls4', 'hls']) {
+                      final v = obj[k]?.toString() ?? '';
+                      if (v.isNotEmpty && !v.endsWith('.txt')) {
+                        hlsUrl = Uri.parse(finalUrl).resolve(v.replaceAll(r'\/', '/')).toString();
+                        break;
+                      }
+                    }
+                  }
+                } catch (_) {}
+              }
+            }
+            if (hlsUrl == null) {
+              final m3u = RegExp(r'''["'](https?://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*)["']''').firstMatch(html);
+              if (m3u != null) hlsUrl = m3u.group(1)!.replaceAll(r'\/', '/');
+            }
+            if (hlsUrl == null || !hlsUrl.startsWith('http')) return;
+
+            final check = await http
+                .get(Uri.parse(hlsUrl), headers: {'User-Agent': ua, 'Referer': '$origin/', 'Origin': origin})
+                .timeout(const Duration(seconds: 4));
+            if (check.statusCode != 200 || !check.body.trimLeft().startsWith('#EXTM3U')) return;
+
+            var maxH = 0;
+            for (final m in RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).allMatches(check.body)) {
+              final h = int.tryParse(m.group(1)!) ?? 0;
+              if (h > maxH) maxH = h;
+            }
+            final qLabel = maxH >= 1000 ? '1080p' : (maxH >= 700 ? '720p' : 'HD');
+            final isKo = originalLanguage.toLowerCase() == 'ko';
+            out.add(StreamSource(
+              id: 'indomax_${out.length}',
+              label: isKo ? 'Indomax (Korean Ori / Sub Indo)' : 'Indomax (Sub Indo)',
+              url: hlsUrl,
+              type: 'hls',
+              provider: 'indomax',
+              quality: qLabel,
+              headers: {'User-Agent': ua, 'Referer': '$origin/', 'Origin': origin},
+            ));
+          } catch (_) {}
+        }),
+      );
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<({List<StreamSource> streams, List<SubtitleItem> subtitles})> extractStreams(
     MediaItem item, {
     int season = 1,
@@ -1271,6 +1484,16 @@ class ApiService {
     final Future<List<StreamSource>> vidrockFuture = !item.isDubIndo
         ? _extractFromVidrock(
             item.tmdbId,
+            isSeries: item.isSeries,
+            season: season,
+            episode: episode,
+            originalLanguage: origLang,
+          )
+        : Future<List<StreamSource>>.value(const []);
+
+    final Future<List<StreamSource>> indomaxFuture = !item.isDubIndo
+        ? _extractFromIndomax(
+            item.title,
             isSeries: item.isSeries,
             season: season,
             episode: episode,
@@ -1389,22 +1612,33 @@ class ApiService {
       sources.add(vixSource);
     }
 
-    // Prioritize Original audio + 4K/1080p streams first
+    final indomaxSources = await indomaxFuture;
+    for (final im in indomaxSources) {
+      if (!sources.any((s) => s.url == im.url)) {
+        sources.add(im);
+      }
+    }
+
+    // Prioritize:
+    // - Clean 4K/1080p Nova (Original language) first for movies & WEB-DL series
+    // - Indomax (TRUE Korean Ori / Sub Indo) above mislabeled 720p Vidrock mirrors for K-Dramas
     sources.sort((a, b) {
       int rankSource(StreamSource s) {
         var score = 0;
-        if (s.label.contains(' Ori)')) score += 50;
+        final isKo = origLang == 'ko';
         final q = (s.quality ?? '').toLowerCase();
+        if (s.label.contains(' Ori')) score += 50;
+        if (isKo && s.provider == 'indomax') score += 35;
         if (q.contains('4k') || q.contains('2160')) {
-          score += 20;
+          score += 25;
         } else if (q.contains('1080')) {
-          score += 15;
+          score += 22;
         } else if (q.contains('720')) {
-          score += 5;
+          score += 6;
         } else if (q.contains('480') || q.contains('360')) {
           score += 0;
         } else {
-          score += 10; // 'HD' / adaptive master
+          score += 12; // 'HD' / adaptive master
         }
         return score;
       }
