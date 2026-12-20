@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 import '../core/constants/app_constants.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_control_service.dart';
+import '../core/services/local_hls_proxy.dart';
 import '../core/services/storage_service.dart';
 import '../core/theme/app_theme.dart';
 import '../models/media_item.dart';
@@ -521,9 +522,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     try {
+      final useProxy = LocalHlsProxy.needsLocalProxy(source.url, source.type);
+      final playUrl = useProxy
+          ? await LocalHlsProxy.instance.buildProxyUrl(
+              source.url,
+              headers: source.headers ?? AppConstants.apiHeaders,
+            )
+          : source.url;
       final ctrl = VideoPlayerController.networkUrl(
-        Uri.parse(source.url),
-        httpHeaders: source.headers ?? AppConstants.apiHeaders,
+        Uri.parse(playUrl),
+        formatHint: source.type == 'hls' ? VideoFormat.hls : VideoFormat.other,
+        httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
       );
       _controller = ctrl;
       await ctrl.initialize().timeout(const Duration(seconds: 14));
@@ -1496,9 +1505,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     await _disposeController();
     try {
+      final useProxy = LocalHlsProxy.needsLocalProxy(targetUrl, source.type);
+      final playUrl = useProxy
+          ? await LocalHlsProxy.instance.buildProxyUrl(
+              targetUrl,
+              headers: source.headers ?? AppConstants.apiHeaders,
+            )
+          : targetUrl;
       final ctrl = VideoPlayerController.networkUrl(
-        Uri.parse(targetUrl),
-        httpHeaders: source.headers ?? AppConstants.apiHeaders,
+        Uri.parse(playUrl),
+        formatHint: source.type == 'hls' ? VideoFormat.hls : VideoFormat.other,
+        httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
       );
       _controller = ctrl;
       await ctrl.initialize().timeout(const Duration(seconds: 12));

@@ -1047,7 +1047,7 @@ class ApiService {
         } catch (_) {
           continue;
         }
-        if (!decUrl.startsWith('http')) {
+        if (!decUrl.startsWith('http') || decUrl.contains('cdn.ngcloud.app')) {
           continue;
         }
         final lang = (val['language'] ?? 'Original').toString().trim();
@@ -1055,6 +1055,12 @@ class ApiService {
           r'\b(hindi|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi)\b',
           caseSensitive: false,
         ).hasMatch(lang);
+        final origIsIndian = const {'hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr'}
+            .contains(originalLanguage.toLowerCase());
+        // Never serve random Hindi/Tamil/Telugu/Malayalam/Kannada dubs for non-Indian titles
+        if (isRegional && !origIsIndian) {
+          continue;
+        }
         final isOrig = originalLanguage.isNotEmpty &&
             _matchesOriginalLanguage(lang, originalLanguage);
         final rawType = (val['type'] ?? 'hls').toString().toLowerCase();
@@ -1241,6 +1247,15 @@ class ApiService {
         origLang = 'ja';
       } else if (b.contains('c-drama')) {
         origLang = 'zh';
+      }
+    }
+    // Always resolve original_language from TMDB when missing (e.g. opened from History/Search/Trending)
+    if (origLang.isEmpty &&
+        item.tmdbId != null &&
+        RegExp(r'^\d+$').hasMatch(item.tmdbId!)) {
+      final meta = await getDetails(item.tmdbId!, item.isSeries ? 'tv' : 'movie');
+      if (meta != null && meta.originalLanguage.isNotEmpty) {
+        origLang = meta.originalLanguage.trim().toLowerCase();
       }
     }
 
