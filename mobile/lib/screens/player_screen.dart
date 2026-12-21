@@ -497,7 +497,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _initControllerAt(0);
   }
 
-  Future<void> _initControllerAt(int index) async {
+  Future<void> _initControllerAt(int index, {Duration? resumeAt}) async {
     if (index < 0 || index >= _sources.length) {
       if (mounted) {
         setState(() {
@@ -566,7 +566,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
 
-      if (!_hasSeekedInitial &&
+      if (resumeAt != null &&
+          resumeAt.inSeconds > 2 &&
+          ctrl.value.duration > resumeAt + const Duration(seconds: 3)) {
+        await ctrl.seekTo(resumeAt);
+      } else if (!_hasSeekedInitial &&
           widget.startPositionSeconds != null &&
           widget.startPositionSeconds! > 5 &&
           ctrl.value.duration.inSeconds > widget.startPositionSeconds! + 10) {
@@ -605,8 +609,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _onPlayerTick() {
     if (!mounted || _controller == null) return;
     if (_controller!.value.hasError && !_playerError) {
+      final resumePos = _controller!.value.position;
       if (_activeSourceIndex + 1 < _sources.length) {
-        _initControllerAt(_activeSourceIndex + 1);
+        _initControllerAt(_activeSourceIndex + 1, resumeAt: resumePos);
       } else {
         setState(() {
           _playerError = true;

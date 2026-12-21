@@ -198,38 +198,14 @@ class _MainScreenState extends State<MainScreen> {
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: AppTheme.borderHairline),
         ),
-        title: Row(
-          children: [
-            const Text(
-              'McMovies.',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
-                color: Colors.white,
-              ),
-            ),
-            if (isWide) ...[
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentRed.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppTheme.accentRed.withValues(alpha: 0.35)),
-                ),
-                child: const Text(
-                  '4K • HD',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: Color(0xFFFCA5A5),
-                  ),
-                ),
-              ),
-            ],
-          ],
+        title: const Text(
+          'McMovies.',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+            color: Colors.white,
+          ),
         ),
         actions: [
           if (isWide) ...[

@@ -156,25 +156,61 @@ class LocalHlsProxy {
   }
 
   Future<void> _serveSegment(HttpRequest req, _ProxyTarget target) async {
-    final res = await _client
-        .get(Uri.parse(target.url), headers: target.headers)
-        .timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200) {
-      req.response.statusCode = res.statusCode;
+    Uint8List? cleanBytes;
+    int lastStatus = HttpStatus.badGateway;
+
+    // Retry up to 2 times if CDN returns a 72-byte dummy WebP or transient 5xx/timeout
+    for (int attempt = 0; attempt < 3; attempt++) {
+      try {
+        final res = await _client
+            .get(Uri.parse(target.url), headers: target.headers)
+            .timeout(const Duration(seconds: 12));
+        lastStatus = res.statusCode;
+        if (res.statusCode != 200) {
+          if (attempt < 2) {
+            await Future.delayed(const Duration(milliseconds: 220));
+            continue;
+          }
+          break;
+        }
+
+        final raw = res.bodyBytes;
+        final tsOffset = _findMpegTsOffset(raw);
+        if (tsOffset < 0) {
+          // Not valid MPEG-TS (e.g. 72-byte dummy WebP decoy from CDN edge) -> retry
+          if (attempt < 2) {
+            await Future.delayed(const Duration(milliseconds: 220));
+            continue;
+          }
+          cleanBytes = raw;
+          break;
+        }
+
+        // Strip BOTH leading PNG/WebP header (e.g. 64 bytes) AND trailing PNG IEND footer (e.g. 16 bytes)
+        // so the segment is an exact multiple of 188-byte MPEG-TS packets (zero ExoPlayer skip/glitches!).
+        final remaining = raw.length - tsOffset;
+        final alignedLen = (remaining ~/ 188) * 188;
+        if (alignedLen >= 188) {
+          cleanBytes = Uint8List.sublistView(raw, tsOffset, tsOffset + alignedLen);
+          break;
+        }
+      } catch (_) {
+        if (attempt < 2) {
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
+      }
+    }
+
+    if (cleanBytes == null || cleanBytes.isEmpty) {
+      req.response.statusCode = lastStatus;
       await req.response.close();
       return;
     }
 
-    var bytes = res.bodyBytes;
-    final tsOffset = _findMpegTsOffset(bytes);
-    if (tsOffset > 0) {
-      bytes = Uint8List.sublistView(bytes, tsOffset);
-    }
-
     req.response.statusCode = HttpStatus.ok;
     req.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp2t');
-    req.response.headers.set(HttpHeaders.contentLengthHeader, bytes.length);
-    req.response.add(bytes);
+    req.response.headers.set(HttpHeaders.contentLengthHeader, cleanBytes.length);
+    req.response.add(cleanBytes);
     await req.response.close();
   }
 
@@ -192,15 +228,16 @@ class LocalHlsProxy {
     await req.response.close();
   }
 
+  /// Returns byte offset of the first valid 188-byte MPEG-TS packet, or -1 if no TS sync found.
   static int _findMpegTsOffset(Uint8List bytes) {
-    if (bytes.length < 377) return 0;
-    if (bytes[0] == 0x47 && bytes[188] == 0x47) return 0;
+    if (bytes.length < 377) return -1;
+    if (bytes[0] == 0x47 && bytes[188] == 0x47 && bytes[376] == 0x47) return 0;
     final limit = bytes.length - 377 < 4096 ? bytes.length - 377 : 4096;
     for (int i = 1; i < limit; i++) {
       if (bytes[i] == 0x47 && bytes[i + 188] == 0x47 && bytes[i + 376] == 0x47) {
         return i;
       }
     }
-    return 0;
+    return -1;
   }
 }

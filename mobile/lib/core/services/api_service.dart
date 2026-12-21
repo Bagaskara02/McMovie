@@ -504,14 +504,23 @@ class ApiService {
   }
 
   static Future<dynamic> _fetchStaticJson(String filename) async {
-    try {
-      final uri = Uri.parse('${AppConstants.baseApiUrl}/data/$filename');
-      final res = await http.get(uri, headers: AppConstants.apiHeaders).timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        return jsonDecode(res.body);
+    final urls = [
+      'https://raw.githubusercontent.com/bagaskaradf2/McMovie/main/public/data/$filename',
+      '${AppConstants.baseApiUrl}/data/$filename',
+    ];
+    for (final rawUrl in urls) {
+      try {
+        final uri = Uri.parse(rawUrl);
+        final headers = rawUrl.startsWith(AppConstants.baseApiUrl)
+            ? AppConstants.apiHeaders
+            : const {'User-Agent': 'Mozilla/5.0'};
+        final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
+          return jsonDecode(res.body);
+        }
+      } catch (e) {
+        debugPrint('Static JSON error $filename ($rawUrl): $e');
       }
-    } catch (e) {
-      debugPrint('Static JSON error $filename: $e');
     }
     return null;
   }
@@ -1011,7 +1020,7 @@ class ApiService {
             Uri.parse(apiUrl),
             headers: {'User-Agent': ua, 'Referer': 'https://vidrock.net/'},
           )
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 9));
       if (res.statusCode != 200) return [];
       final decodedJson = jsonDecode(res.body);
       if (decodedJson is! Map) return [];
@@ -1102,7 +1111,7 @@ class ApiService {
                     'Origin': 'https://vidrock.net',
                   },
                 )
-                .timeout(const Duration(seconds: 5));
+                .timeout(const Duration(seconds: 7));
             if (check.statusCode != 200) return null;
             final body = check.body;
             if (c.type == 'hls' && !body.trimLeft().startsWith('#EXTM3U')) {
@@ -1296,18 +1305,24 @@ class ApiService {
             .allMatches(sRes.body)
             .map((m) => m.group(1)!)
             .toSet();
+        final escapedSlug = RegExp.escape(slug);
         if (isSeries) {
-          final epRegex = RegExp(
-            'season-$season-episode-$episode(?:/|\$)',
+          // Strict exact slug match so "love-in-disguise" NEVER matches "true-love-in-disguise"!
+          final exactEpRegex = RegExp(
+            '/eps/$escapedSlug(?:-\\d{4})?-season-$season-episode-$episode(?:/|\$)',
+            caseSensitive: false,
+          );
+          final exactSeriesRegex = RegExp(
+            '/(?:tv|series)/$escapedSlug(?:-\\d{4})?(?:/|\$)',
             caseSensitive: false,
           );
           targetPageUrl = allLinks.firstWhere(
-            (u) => u.contains('/eps/') && epRegex.hasMatch(u) && u.toLowerCase().contains(slug.split('-').first),
+            (u) => exactEpRegex.hasMatch(u),
             orElse: () => '',
           );
           if (targetPageUrl.isEmpty) {
             final seriesLink = allLinks.firstWhere(
-              (u) => (u.contains('/tv/') || u.contains('/series/')) && u.toLowerCase().contains(slug.split('-').first),
+              (u) => exactSeriesRegex.hasMatch(u),
               orElse: () => '',
             );
             if (seriesLink.isNotEmpty) {
@@ -1315,16 +1330,24 @@ class ApiService {
                   .get(Uri.parse(seriesLink), headers: const {'User-Agent': ua})
                   .timeout(const Duration(seconds: 4));
               if (sr.statusCode == 200) {
+                final epSuffixRegex = RegExp(
+                  'season-$season-episode-$episode(?:/|\$)',
+                  caseSensitive: false,
+                );
                 targetPageUrl = RegExp(r'''href=["'](https?://akses16\.indomax21\.xyz/eps/[^"']+)["']''')
                     .allMatches(sr.body)
                     .map((m) => m.group(1)!)
-                    .firstWhere((u) => epRegex.hasMatch(u), orElse: () => '');
+                    .firstWhere((u) => epSuffixRegex.hasMatch(u), orElse: () => '');
               }
             }
           }
         } else {
+          final exactMovieRegex = RegExp(
+            '/$escapedSlug(?:-\\d{4})?(?:/|\$)',
+            caseSensitive: false,
+          );
           targetPageUrl = allLinks.firstWhere(
-            (u) => !u.contains('/eps/') && !u.contains('/category/') && u.toLowerCase().contains(slug.split('-').first),
+            (u) => !u.contains('/eps/') && !u.contains('/category/') && exactMovieRegex.hasMatch(u),
             orElse: () => '',
           );
         }
@@ -1635,7 +1658,7 @@ class ApiService {
         final q = (s.quality ?? '').toLowerCase();
         if (s.label.contains(' Ori')) score += 50;
         if (s.provider == 'indomax') {
-          score += (!hasSoftSubs && isKo) ? 40 : -30;
+          score += (!hasSoftSubs && isKo) ? 40 : -65;
         }
         if (q.contains('4k') || q.contains('2160')) {
           score += 25;
@@ -1787,7 +1810,7 @@ class ApiService {
     try {
       final res = await http
           .get(Uri.parse(masterUrl), headers: headers ?? AppConstants.apiHeaders)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return [];
       final text = res.body;
       if (!text.trimLeft().startsWith('#EXTM3U') ||
