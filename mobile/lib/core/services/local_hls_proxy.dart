@@ -6,7 +6,8 @@ import 'package:http/http.dart' as http;
 class _ProxyTarget {
   final String url;
   final Map<String, String> headers;
-  const _ProxyTarget(this.url, this.headers);
+  final String preferredAudioLang;
+  const _ProxyTarget(this.url, this.headers, {this.preferredAudioLang = ''});
 }
 
 /// On-device loopback HLS proxy that:
@@ -28,7 +29,11 @@ class LocalHlsProxy {
     _server!.listen(_handleRequest);
   }
 
-  String _register(String url, Map<String, String> headers) {
+  String _register(
+    String url,
+    Map<String, String> headers, {
+    String preferredAudioLang = '',
+  }) {
     if (_targets.length > 6000) {
       final dropCount = _targets.length - 3000;
       final keysToRemove = _targets.keys.take(dropCount).toList();
@@ -37,7 +42,7 @@ class LocalHlsProxy {
       }
     }
     final id = 't${++_seq}';
-    _targets[id] = _ProxyTarget(url, headers);
+    _targets[id] = _ProxyTarget(url, headers, preferredAudioLang: preferredAudioLang);
     return id;
   }
 
@@ -58,10 +63,15 @@ class LocalHlsProxy {
   Future<String> buildProxyUrl(
     String upstreamUrl, {
     Map<String, String>? headers,
+    String preferredAudioLang = '',
   }) async {
     await _ensureStarted();
     final port = _server!.port;
-    final id = _register(upstreamUrl, Map<String, String>.from(headers ?? const {}));
+    final id = _register(
+      upstreamUrl,
+      Map<String, String>.from(headers ?? const {}),
+      preferredAudioLang: preferredAudioLang,
+    );
     return 'http://127.0.0.1:$port/hls.m3u8?id=$id';
   }
 
@@ -107,24 +117,64 @@ class LocalHlsProxy {
     final out = StringBuffer();
     bool nextLineIsVariant = false;
 
+    // Determine if master playlist has an audio track matching preferredAudioLang (e.g. 'ko' -> 'kor'/'Korean')
+    final prefLang = target.preferredAudioLang.trim().toLowerCase();
+    bool matchesPrefAudio(String line) {
+      if (prefLang.isEmpty) return false;
+      final low = line.toLowerCase();
+      switch (prefLang) {
+        case 'ko':
+          return low.contains('language="kor"') || low.contains('language="ko"') || low.contains('name="korean"');
+        case 'en':
+          return low.contains('language="eng"') || low.contains('language="en"') || low.contains('name="english"');
+        case 'ja':
+          return low.contains('language="jpn"') || low.contains('language="ja"') || low.contains('name="japanese"');
+        case 'zh':
+        case 'cn':
+          return low.contains('language="chi"') || low.contains('language="zho"') || low.contains('name="chinese"');
+        case 'id':
+          return low.contains('language="ind"') || low.contains('language="id"') || low.contains('name="indonesian"');
+        default:
+          return false;
+      }
+    }
+
+    final hasMatchingAudio = prefLang.isNotEmpty &&
+        lines.any((l) => l.trim().startsWith('#EXT-X-MEDIA:TYPE=AUDIO') && matchesPrefAudio(l));
+
     for (final rawLine in lines) {
-      final line = rawLine.trim();
+      var line = rawLine.trim();
       if (line.isEmpty) {
         out.writeln();
+        continue;
+      }
+      // STRIP embedded HLS subtitle tracks (e.g. VixSrc Italian/English) so ExoPlayer NEVER renders dual subs!
+      if (line.startsWith('#EXT-X-MEDIA:') && line.contains('TYPE=SUBTITLES')) {
         continue;
       }
       if (line.startsWith('#')) {
         if (line.startsWith('#EXT-X-STREAM-INF')) {
           nextLineIsVariant = true;
+          line = line.replaceAll(RegExp(r',?SUBTITLES="[^"]*"'), '');
+        }
+        // Force original language audio (e.g. Korean on K-Dramas, English on Hollywood) as DEFAULT=YES
+        if (hasMatchingAudio && line.startsWith('#EXT-X-MEDIA:TYPE=AUDIO')) {
+          final isMatch = matchesPrefAudio(line);
+          line = line
+              .replaceAll(RegExp(r'DEFAULT=(?:YES|NO)'), 'DEFAULT=${isMatch ? 'YES' : 'NO'}')
+              .replaceAll(RegExp(r'AUTOSELECT=(?:YES|NO)'), 'AUTOSELECT=${isMatch ? 'YES' : 'NO'}');
         }
         if (line.contains('URI="')) {
           final rewritten = line.replaceAllMapped(
             RegExp(r'URI="([^"]+)"'),
             (m) {
               final resolved = baseUri.resolve(m.group(1)!).toString();
-              final childId = _register(resolved, target.headers);
+              final childId = _register(
+                resolved,
+                target.headers,
+                preferredAudioLang: target.preferredAudioLang,
+              );
               final isPlaylist = line.contains('TYPE=AUDIO') ||
-                  line.contains('TYPE=SUBTITLES') ||
                   resolved.toLowerCase().contains('.m3u8');
               final path = isPlaylist ? '/hls.m3u8' : '/raw';
               return 'URI="http://127.0.0.1:$port$path?id=$childId"';
@@ -138,7 +188,11 @@ class LocalHlsProxy {
       }
 
       final resolved = baseUri.resolve(line).toString();
-      final childId = _register(resolved, target.headers);
+      final childId = _register(
+        resolved,
+        target.headers,
+        preferredAudioLang: target.preferredAudioLang,
+      );
       if (nextLineIsVariant || resolved.toLowerCase().contains('.m3u8')) {
         out.writeln('http://127.0.0.1:$port/hls.m3u8?id=$childId');
         nextLineIsVariant = false;
@@ -157,37 +211,53 @@ class LocalHlsProxy {
 
   Future<void> _serveSegment(HttpRequest req, _ProxyTarget target) async {
     Uint8List? cleanBytes;
-    int lastStatus = HttpStatus.badGateway;
+    int lastStatus = HttpStatus.serviceUnavailable;
 
-    // Retry up to 2 times if CDN returns a 72-byte dummy WebP or transient 5xx/timeout
-    for (int attempt = 0; attempt < 3; attempt++) {
+    final segHeaders = Map<String, String>.from(target.headers);
+    segHeaders['Cache-Control'] = 'no-cache';
+    segHeaders['Pragma'] = 'no-cache';
+
+    final isPngWrappedHost = target.url.toLowerCase().contains('planetaryodyssey.xyz');
+
+    // Retry up to 6 times if Nova CDN returns a 72-byte dummy WebP decoy or transient 5xx/timeout.
+    // For AES-128 encrypted hosts like VixSrc, pass bytes through untouched (no 0x47 plaintext check!).
+    for (int attempt = 0; attempt < 6; attempt++) {
       try {
+        final attemptHeaders = Map<String, String>.from(segHeaders);
+        if (attempt > 0) {
+          attemptHeaders['Connection'] = 'close';
+        }
         final res = await _client
-            .get(Uri.parse(target.url), headers: target.headers)
+            .get(Uri.parse(target.url), headers: attemptHeaders)
             .timeout(const Duration(seconds: 12));
         lastStatus = res.statusCode;
         if (res.statusCode != 200) {
-          if (attempt < 2) {
-            await Future.delayed(const Duration(milliseconds: 220));
+          if (attempt < 5) {
+            await Future.delayed(Duration(milliseconds: 250 * (attempt + 1)));
             continue;
           }
           break;
         }
 
         final raw = res.bodyBytes;
-        final tsOffset = _findMpegTsOffset(raw);
-        if (tsOffset < 0) {
-          // Not valid MPEG-TS (e.g. 72-byte dummy WebP decoy from CDN edge) -> retry
-          if (attempt < 2) {
-            await Future.delayed(const Duration(milliseconds: 220));
-            continue;
-          }
+        if (!isPngWrappedHost) {
           cleanBytes = raw;
           break;
         }
 
-        // Strip BOTH leading PNG/WebP header (e.g. 64 bytes) AND trailing PNG IEND footer (e.g. 16 bytes)
-        // so the segment is an exact multiple of 188-byte MPEG-TS packets (zero ExoPlayer skip/glitches!).
+        final tsOffset = _findMpegTsOffset(raw);
+        if (tsOffset < 0) {
+          // 72-byte dummy WebP decoy from Nova CDN edge -> retry with backoff, NEVER poison ExoPlayer!
+          lastStatus = HttpStatus.serviceUnavailable;
+          if (attempt < 5) {
+            await Future.delayed(Duration(milliseconds: 280 * (attempt + 1)));
+            continue;
+          }
+          break;
+        }
+
+        // Strip BOTH leading PNG/WebP header (64B) AND trailing PNG IEND footer (16B)
+        // so the segment is an exact multiple of 188-byte MPEG-TS packets.
         final remaining = raw.length - tsOffset;
         final alignedLen = (remaining ~/ 188) * 188;
         if (alignedLen >= 188) {
@@ -195,8 +265,8 @@ class LocalHlsProxy {
           break;
         }
       } catch (_) {
-        if (attempt < 2) {
-          await Future.delayed(const Duration(milliseconds: 250));
+        if (attempt < 5) {
+          await Future.delayed(Duration(milliseconds: 300 * (attempt + 1)));
         }
       }
     }

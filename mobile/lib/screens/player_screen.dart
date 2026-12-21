@@ -547,11 +547,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }
 
+      final prefAudio = widget.item.originalLanguage.isNotEmpty
+          ? widget.item.originalLanguage
+          : (widget.item.badge.toLowerCase().contains('drakor') ||
+                  widget.item.badge.toLowerCase().contains('k-drama')
+              ? 'ko'
+              : '');
       final useProxy = LocalHlsProxy.needsLocalProxy(chosenUrl, source.type);
       final playUrl = useProxy
           ? await LocalHlsProxy.instance.buildProxyUrl(
               chosenUrl,
               headers: source.headers ?? AppConstants.apiHeaders,
+              preferredAudioLang: prefAudio,
             )
           : chosenUrl;
       final ctrl = VideoPlayerController.networkUrl(
@@ -1522,11 +1529,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     await _disposeController();
     try {
+      final prefAudio = widget.item.originalLanguage.isNotEmpty
+          ? widget.item.originalLanguage
+          : (widget.item.badge.toLowerCase().contains('drakor') ||
+                  widget.item.badge.toLowerCase().contains('k-drama')
+              ? 'ko'
+              : '');
       final useProxy = LocalHlsProxy.needsLocalProxy(targetUrl, source.type);
       final playUrl = useProxy
           ? await LocalHlsProxy.instance.buildProxyUrl(
               targetUrl,
               headers: source.headers ?? AppConstants.apiHeaders,
+              preferredAudioLang: prefAudio,
             )
           : targetUrl;
       final ctrl = VideoPlayerController.networkUrl(

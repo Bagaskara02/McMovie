@@ -1649,27 +1649,33 @@ class ApiService {
 
     final hasSoftSubs = subtitles.any((s) => s.lang == 'id');
 
-    // Prioritize CLEAN original video (no burned-in hardsubs) + our own soft-subtitles first!
-    // Only promote Indomax (which may have burned-in subs) when no soft-subtitle exists yet (e.g. brand-new Tantara).
+    // Prioritize SMOOTH, ZERO-SKIP, CLEAN ORIGINAL-AUDIO streams first!
+    // - VixSrc (Global HD) has 100% reliable segments (no 72-byte WebP skips), Original audio forced via LocalHlsProxy,
+    //   and all embedded HLS subtitles stripped (zero dual-sub).
+    // - Global Nova (4K/1080p) stays right next as #2 in Kualitas/Sumber for manual 1080p/4K selection.
+    // - Indomax is promoted #1 ONLY when no soft-subtitle exists yet (e.g. brand-new Tantara).
     sources.sort((a, b) {
       int rankSource(StreamSource s) {
         var score = 0;
         final isKo = origLang == 'ko';
         final q = (s.quality ?? '').toLowerCase();
-        if (s.label.contains(' Ori')) score += 50;
-        if (s.provider == 'indomax') {
-          score += (!hasSoftSubs && isKo) ? 40 : -65;
-        }
-        if (q.contains('4k') || q.contains('2160')) {
-          score += 25;
-        } else if (q.contains('1080')) {
-          score += 22;
-        } else if (q.contains('720')) {
-          score += 6;
-        } else if (q.contains('480') || q.contains('360')) {
-          score += 0;
+        if (s.provider == 'vixsrc') {
+          score += 95;
+        } else if (s.provider == 'indomax') {
+          score += (!hasSoftSubs && isKo) ? 110 : -40;
         } else {
-          score += 12; // 'HD' / adaptive master
+          if (s.label.contains(' Ori')) score += 50;
+          if (q.contains('4k') || q.contains('2160')) {
+            score += 25;
+          } else if (q.contains('1080')) {
+            score += 22;
+          } else if (q.contains('720')) {
+            score += 6;
+          } else if (q.contains('480') || q.contains('360')) {
+            score += 0;
+          } else {
+            score += 12;
+          }
         }
         return score;
       }
