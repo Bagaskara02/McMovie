@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 import '../core/theme/app_theme.dart';
 import '../models/media_item.dart';
 import 'media_card.dart';
@@ -8,8 +9,9 @@ class ContentRail extends StatelessWidget {
   final String? eyebrow;
   final List<MediaItem> items;
   final bool landscape;
-  final VoidCallback? onExploreMore;
+  final bool isTop10;
   final void Function(MediaItem item) onItemTap;
+  final VoidCallback? onExploreMore;
 
   const ContentRail({
     super.key,
@@ -17,8 +19,9 @@ class ContentRail extends StatelessWidget {
     this.eyebrow,
     required this.items,
     this.landscape = false,
-    this.onExploreMore,
+    this.isTop10 = false,
     required this.onItemTap,
+    this.onExploreMore,
   });
 
   @override
@@ -26,90 +29,205 @@ class ContentRail extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     final isWide = MediaQuery.sizeOf(context).width >= 680;
     final hPad = isWide ? 24.0 : 16.0;
-    final cardW = isWide ? (landscape ? 256.0 : 148.0) : null;
+    final cardW = isWide ? (landscape ? 264.0 : 148.0) : (landscape ? 228.0 : 128.0);
+    final displayItems = isTop10
+        ? items.take(10).toList()
+        : (items.length > 20 ? items.take(20).toList() : items);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (eyebrow != null && eyebrow!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          eyebrow!,
-                          style: TextStyle(
-                            fontSize: isWide ? 10.5 : 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.4,
-                            color: AppTheme.textSecondary,
-                          ),
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: hPad),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (eyebrow != null && eyebrow!.isNotEmpty) ...[
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 3,
+                              height: 10,
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accentNetflix,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            Text(
+                              eyebrow!,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.1,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                      ],
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: isWide ? 19 : 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: AppTheme.textPrimary,
                         ),
                       ),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: isWide ? 19.5 : 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (onExploreMore != null)
-                TextButton(
-                  onPressed: onExploreMore,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppTheme.textSecondary,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Lihat Semua', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      SizedBox(width: 2),
-                      Icon(Icons.chevron_right_rounded, size: 16),
                     ],
                   ),
                 ),
-            ],
+                if (onExploreMore != null)
+                  TextButton(
+                    onPressed: onExploreMore,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.textSecondary,
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Lihat Semua',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 17),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: isWide ? (landscape ? 196 : 272) : (landscape ? 172 : 242),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.hardEdge,
-            cacheExtent: 320,
-            padding: EdgeInsets.symmetric(horizontal: hPad),
-            itemCount: items.length > 20 ? 20 : items.length,
-            separatorBuilder: (_, _) => SizedBox(width: isWide ? 16 : 12),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return MediaCard(
-                item: item,
-                landscape: landscape,
-                width: cardW,
-                onTap: () => onItemTap(item),
-              );
-            },
+          const SizedBox(height: 11),
+          SizedBox(
+            height: isTop10
+                ? 188
+                : (isWide ? (landscape ? 198 : 270) : (landscape ? 174 : 238)),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              clipBehavior: Clip.hardEdge,
+              cacheExtent: 650,
+              addAutomaticKeepAlives: false,
+              padding: EdgeInsets.symmetric(horizontal: hPad),
+              itemCount: displayItems.length,
+              separatorBuilder: (_, _) => SizedBox(width: isTop10 ? 6 : (isWide ? 14 : 11)),
+              itemBuilder: (context, index) {
+                final item = displayItems[index];
+                if (isTop10) {
+                  return Top10MediaCard(
+                    rank: index + 1,
+                    item: item,
+                    onTap: () => onItemTap(item),
+                  );
+                }
+                return MediaCard(
+                  item: item,
+                  landscape: landscape,
+                  width: cardW,
+                  onTap: () => onItemTap(item),
+                );
+              },
+            ),
           ),
+          SizedBox(height: isWide ? 24 : 20),
+        ],
+      ),
+    );
+  }
+}
+
+class HomeShimmerSkeleton extends StatelessWidget {
+  const HomeShimmerSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final heroH = (size.height * 0.56).clamp(380.0, 500.0);
+
+    return Shimmer.fromColors(
+      baseColor: const Color(0xFF14141C),
+      highlightColor: const Color(0xFF242433),
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(height: heroH, width: double.infinity, color: Colors.white),
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(
+                height: 20,
+                width: 190,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 192,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: 4,
+                separatorBuilder: (_, _) => const SizedBox(width: 11),
+                itemBuilder: (_, _) => Container(
+                  width: 128,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(
+                height: 20,
+                width: 150,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 192,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: 4,
+                separatorBuilder: (_, _) => const SizedBox(width: 11),
+                itemBuilder: (_, _) => Container(
+                  width: 128,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        SizedBox(height: isWide ? 24 : 20),
-      ],
+      ),
     );
   }
 }

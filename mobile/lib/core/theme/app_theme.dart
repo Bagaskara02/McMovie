@@ -1,22 +1,65 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const BouncingScrollPhysics(
+      parent: AlwaysScrollableScrollPhysics(),
+    );
+  }
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+}
+
+Route<T> buildSmoothRoute<T>(Widget page) {
+  return PageRouteBuilder<T>(
+    pageBuilder: (_, _, _) => page,
+    transitionDuration: const Duration(milliseconds: 240),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    transitionsBuilder: (_, animation, _, child) {
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.032),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
 class AppTheme {
   static const Color bgBlack = Color(0xFF000000);
-  static const Color bgObsidian = Color(0xFF0A0A0C);
-  static const Color surfaceCard = Color(0xFF141418);
-  static const Color surfaceElevated = Color(0xFF1C1C22);
+  static const Color bgObsidian = Color(0xFF09090D);
+  static const Color surfaceCard = Color(0xFF14141B);
+  static const Color surfaceElevated = Color(0xFF1D1D27);
   static const Color borderHairline = Color(0x1AFFFFFF);
   static const Color textPrimary = Color(0xFFFFFFFF);
-  static const Color textSecondary = Color(0xFFA1A1AA);
-  static const Color textMuted = Color(0xFF71717A);
+  static const Color textSecondary = Color(0xFFA4A4B2);
+  static const Color textMuted = Color(0xFF6E6E7E);
   static const Color accentAmber = Color(0xFFFBBF24);
   static const Color accentEmerald = Color(0xFF10B981);
   static const Color accentRed = Color(0xFFEF4444);
+  static const Color accentNetflix = Color(0xFFE50914);
+  static const Color accentNetflixBright = Color(0xFFFF2632);
 
   static ThemeData get darkTheme {
     final base = ThemeData.dark(useMaterial3: true);
-    final poppinsText = GoogleFonts.poppinsTextTheme(base.textTheme).apply(
+    final jakartaText = GoogleFonts.plusJakartaSansTextTheme(base.textTheme).apply(
       bodyColor: textPrimary,
       displayColor: textPrimary,
     );
@@ -25,29 +68,32 @@ class AppTheme {
       scaffoldBackgroundColor: bgObsidian,
       canvasColor: bgObsidian,
       colorScheme: const ColorScheme.dark(
-        primary: textPrimary,
-        onPrimary: bgBlack,
+        primary: accentNetflix,
+        onPrimary: Colors.white,
         secondary: accentEmerald,
         surface: surfaceCard,
         onSurface: textPrimary,
       ),
-      textTheme: poppinsText,
+      textTheme: jakartaText,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        titleTextStyle: GoogleFonts.poppins(
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: GoogleFonts.plusJakartaSans(
           color: textPrimary,
           fontSize: 18,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
         ),
         iconTheme: const IconThemeData(color: textPrimary),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: surfaceElevated,
-        contentTextStyle: GoogleFonts.poppins(
+        contentTextStyle: GoogleFonts.plusJakartaSans(
           color: textPrimary,
           fontSize: 13,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(

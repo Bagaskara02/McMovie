@@ -7,6 +7,11 @@ on:
       - 'mobile/**'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versi rilis (contoh: v1.5.1)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -38,9 +43,25 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Determine version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            PUBVER=$(grep '^version:' mobile/pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+            TAG="v${PUBVER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=McMovies-${TAG}-arm64.apk" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         working-directory: mobile
         run: flutter pub get
+
+      - name: Analyze Flutter code
+        working-directory: mobile
+        run: flutter analyze --no-fatal-infos
 
       - name: Build arm64 release APK
         working-directory: mobile
@@ -49,17 +70,19 @@ jobs:
       - name: Prepare named APK artifact
         run: |
           mkdir -p dist-apk
-          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist-apk/McMovies-v1.4.25-arm64.apk
-          ls -lh dist-apk/McMovies-v1.4.25-arm64.apk
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "dist-apk/${{ steps.ver.outputs.apk_name }}"
+          ls -lh "dist-apk/${{ steps.ver.outputs.apk_name }}"
 
-      - name: Upload APK to GitHub Release v1.4.25
+      - name: Upload APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v1.4.25 >/dev/null 2>&1; then
-            gh release create v1.4.25 dist-apk/McMovies-v1.4.25-arm64.apk \
-              --title "McMovies v1.4.25 (Android arm64)" \
-              --notes "Rilis Android arm64-v8a terbaru dengan kategori Drakor Terbaru & Rekomendasi, prioritas stream 1080p, dan fallback subtitle Indonesia on-device."
+          TAG="${{ steps.ver.outputs.tag }}"
+          APK="dist-apk/${{ steps.ver.outputs.apk_name }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$APK" \
+              --title "McMovies ${TAG} (Android arm64)" \
+              --notes "Rilis Android arm64-v8a ${TAG}: UI sinema OLED ala Netflix yang lebih responsif, optimasi kelancaran scroll & animasi 60/120fps (cache SWR + RepaintBoundary + Shimmer + BouncingScrollPhysics + Top 10), dan katalog Film, Series, serta Drakor 100% dinamis mengikuti tren harian."
           else
-            gh release upload v1.4.25 dist-apk/McMovies-v1.4.25-arm64.apk --clobber
+            gh release upload "$TAG" "$APK" --clobber
           fi

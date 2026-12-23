@@ -89,22 +89,81 @@ class ApiService {
         .toList();
   }
 
-  static Future<List<MediaItem>> getNowPlaying2026({int page = 1}) async {
-    final today = _todayIso();
-    final year = DateTime.now().year;
-    final data = await _tmdbGet('/discover/movie', {
-      'primary_release_date.gte': '$year-01-01',
-      'primary_release_date.lte': today,
-      'sort_by': 'popularity.desc',
-      'language': 'en-US',
-      'page': '$page',
-    });
+  static Future<List<MediaItem>> getTrendingToday() async {
+    final day = await getTrending(timeWindow: 'day');
+    if (day.length >= 10) return day;
+    return getTrending(timeWindow: 'week');
+  }
+
+  static Future<List<MediaItem>> getTrendingMoviesToday() async {
+    final data = await _tmdbGet('/trending/movie/day', {'language': 'en-US'});
     final results = (data?['results'] as List?) ?? [];
     return results
         .whereType<Map<String, dynamic>>()
         .where((r) => _isCleanTmdbItem(r))
-        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Bioskop $year'))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Trending'))
         .toList();
+  }
+
+  static Future<List<MediaItem>> getTrendingTVToday() async {
+    final data = await _tmdbGet('/trending/tv/day', {'language': 'en-US'});
+    final results = (data?['results'] as List?) ?? [];
+    return results
+        .whereType<Map<String, dynamic>>()
+        .where((r) => _isCleanTmdbItem(r))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Trending'))
+        .toList();
+  }
+
+  static Future<List<MediaItem>> getOnTheAirTV() async {
+    final res = await Future.wait([
+      _tmdbGet('/trending/tv/day', {'language': 'en-US'}),
+      _tmdbGet('/tv/on_the_air', {'language': 'en-US', 'page': '1'}),
+    ]);
+    final seen = <String>{};
+    final out = <MediaItem>[];
+    for (final data in res) {
+      for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+        if (!_isCleanTmdbItem(r)) continue;
+        final id = (r['id'] ?? '').toString();
+        if (id.isEmpty || !seen.add(id)) continue;
+        out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'On-Going'));
+      }
+    }
+    out.sort((a, b) => b.popularity.compareTo(a.popularity));
+    return out;
+  }
+
+  static Future<List<MediaItem>> getNowPlaying2026({int page = 1}) async {
+    final today = _todayIso();
+    final year = DateTime.now().year;
+    final res = await Future.wait([
+      _tmdbGet('/movie/now_playing', {
+        'language': 'en-US',
+        'region': 'ID',
+        'page': '$page',
+      }),
+      _tmdbGet('/discover/movie', {
+        'primary_release_date.gte': _pastIso(150),
+        'primary_release_date.lte': today,
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+        'page': '$page',
+      }),
+    ]);
+
+    final seen = <String>{};
+    final out = <MediaItem>[];
+    for (final data in res) {
+      for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+        if (!_isCleanTmdbItem(r)) continue;
+        final id = (r['id'] ?? '').toString();
+        if (id.isEmpty || !seen.add(id)) continue;
+        out.add(MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Bioskop $year'));
+      }
+    }
+    out.sort((a, b) => b.popularity.compareTo(a.popularity));
+    return out;
   }
 
   static Future<List<MediaItem>> getPopularMovies({int page = 1}) async {
@@ -179,20 +238,14 @@ class ApiService {
 
   static Future<List<MediaItem>> getIndoNetflixLatest() async {
     final today = _todayIso();
-    final minYear = '${DateTime.now().year - 1}';
-
-    final curatedFutures = AppConstants.curatedNetflixIndoMonthly.map((entry) async {
-      final d = await _tmdbGet('/${entry['media_type']}/${entry['id']}', {'language': 'id-ID'});
-      if (d == null || d['id'] == null) return null;
-      return {...d, '_curated': entry};
-    });
+    final minDate = _pastIso(540); // 18 bulan terakhir, 100% dinamis
 
     final results = await Future.wait([
       _tmdbGet('/discover/movie', {
         'with_origin_country': 'ID',
         'with_watch_providers': '8',
         'watch_region': 'ID',
-        'primary_release_date.gte': '$minYear-01-01',
+        'primary_release_date.gte': minDate,
         'primary_release_date.lte': today,
         'sort_by': 'popularity.desc',
         'language': 'id-ID',
@@ -201,7 +254,7 @@ class ApiService {
         'with_origin_country': 'ID',
         'with_watch_providers': '8',
         'watch_region': 'ID',
-        'primary_release_date.gte': '$minYear-01-01',
+        'primary_release_date.gte': minDate,
         'primary_release_date.lte': today,
         'sort_by': 'primary_release_date.desc',
         'language': 'id-ID',
@@ -210,39 +263,30 @@ class ApiService {
         'with_origin_country': 'ID',
         'with_watch_providers': '8',
         'watch_region': 'ID',
-        'first_air_date.gte': '$minYear-01-01',
+        'first_air_date.gte': minDate,
+        'first_air_date.lte': today,
+        'sort_by': 'popularity.desc',
+        'language': 'id-ID',
+      }),
+      _tmdbGet('/discover/tv', {
+        'with_origin_country': 'ID',
+        'with_watch_providers': '8',
+        'watch_region': 'ID',
+        'first_air_date.gte': minDate,
         'first_air_date.lte': today,
         'sort_by': 'first_air_date.desc',
         'language': 'id-ID',
       }),
-      ...curatedFutures,
     ]);
 
     final seen = <String>{};
     final items = <Map<String, dynamic>>[];
 
-    for (final raw in results.skip(3)) {
-      if (raw == null || !_isCleanTmdbItem(raw)) continue;
-      final meta = raw['_curated'] as Map<String, dynamic>;
-      final mType = meta['media_type'] as String;
-      final key = '${mType}_${raw['id']}';
-      if (seen.contains(key)) continue;
-      seen.add(key);
-      items.add({
-        'item': MediaItem.fromTmdbJson(
-          raw,
-          forcedType: mType,
-          badge: meta['badge'] as String,
-          provider: 'netflix',
-        ),
-        'month': meta['month'] as String,
-      });
-    }
-
     final discoverPairs = [
       (results[0]?['results'] as List?, 'movie'),
       (results[1]?['results'] as List?, 'movie'),
       (results[2]?['results'] as List?, 'tv'),
+      (results[3]?['results'] as List?, 'tv'),
     ];
     for (final (list, mType) in discoverPairs) {
       for (final raw in (list ?? []).whereType<Map<String, dynamic>>()) {
@@ -253,8 +297,7 @@ class ApiService {
         final pop = (raw['popularity'] as num?)?.toDouble() ?? 0.0;
         if (vc < 1 && pop < 1.5) continue;
         final key = '${mType}_$id';
-        if (seen.contains(key)) continue;
-        seen.add(key);
+        if (!seen.add(key)) continue;
         final rel = ((raw['release_date'] ?? raw['first_air_date'] ?? '') as String);
         items.add({
           'item': MediaItem.fromTmdbJson(
@@ -398,35 +441,100 @@ class ApiService {
         .toList();
   }
 
+  /// Drakor viral minggu ini + populer dinamis dari TMDB
   static Future<List<MediaItem>> getKDrama() async {
-    final data = await _tmdbGet('/discover/tv', {
-      'with_origin_country': 'KR',
-      'sort_by': 'popularity.desc',
-      'language': 'en-US',
-    });
-    return ((data?['results'] as List?) ?? [])
-        .whereType<Map<String, dynamic>>()
-        .where((r) => _isCleanTmdbItem(r))
-        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'K-Drama'))
-        .toList();
+    final res = await Future.wait([
+      _tmdbGet('/trending/tv/week', {'language': 'en-US'}),
+      _tmdbGet('/discover/tv', {
+        'with_origin_country': 'KR',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+        'page': '1',
+      }),
+      _tmdbGet('/discover/tv', {
+        'with_origin_country': 'KR',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+        'page': '2',
+      }),
+    ]);
+
+    final seen = <String>{};
+    final out = <MediaItem>[];
+
+    // Utamakan drakor yang sedang trending global minggu ini
+    for (final r in ((res[0]?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+      final lang = (r['original_language'] ?? '').toString().toLowerCase();
+      final origins = (r['origin_country'] is List)
+          ? (r['origin_country'] as List).map((e) => e.toString().toUpperCase()).toList()
+          : const <String>[];
+      if (lang != 'ko' && !origins.contains('KR')) continue;
+      if (!_isCleanTmdbItem(r)) continue;
+      final id = (r['id'] ?? '').toString();
+      if (id.isEmpty || !seen.add(id)) continue;
+      out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Drakor Viral'));
+    }
+
+    for (final data in [res[1], res[2]]) {
+      for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+        if (!_isCleanTmdbItem(r)) continue;
+        final id = (r['id'] ?? '').toString();
+        if (id.isEmpty || !seen.add(id)) continue;
+        out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'K-Drama'));
+      }
+    }
+    return out;
   }
 
+  /// Drakor on-going & rilisan terbaru (90–240 hari terakhir) secara dinamis
   static Future<List<MediaItem>> getLatestKDrama() async {
-    final now = DateTime.now();
-    final minDate = DateTime(now.year - 1, now.month, now.day).toIso8601String().substring(0, 10);
-    final maxDate = now.toIso8601String().substring(0, 10);
-    final data = await _tmdbGet('/discover/tv', {
-      'with_original_language': 'ko',
-      'first_air_date.gte': minDate,
-      'first_air_date.lte': maxDate,
+    final today = _todayIso();
+    final res = await Future.wait([
+      _tmdbGet('/discover/tv', {
+        'with_origin_country': 'KR',
+        'with_original_language': 'ko',
+        'air_date.gte': _pastIso(90),
+        'air_date.lte': today,
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
+      _tmdbGet('/discover/tv', {
+        'with_origin_country': 'KR',
+        'with_original_language': 'ko',
+        'first_air_date.gte': _pastIso(240),
+        'first_air_date.lte': today,
+        'sort_by': 'popularity.desc',
+        'vote_count.gte': '5',
+        'language': 'en-US',
+      }),
+    ]);
+
+    final seen = <String>{};
+    final out = <MediaItem>[];
+    for (final data in res) {
+      for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+        if (!_isCleanTmdbItem(r)) continue;
+        final id = (r['id'] ?? '').toString();
+        if (id.isEmpty || !seen.add(id)) continue;
+        out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Drakor Terbaru'));
+      }
+    }
+    out.sort((a, b) => b.popularity.compareTo(a.popularity));
+    return out;
+  }
+
+  static Future<List<MediaItem>> getKoreanMoviesPopular() async {
+    final data = await _tmdbGet('/discover/movie', {
+      'with_origin_country': 'KR',
+      'primary_release_date.gte': _pastIso(730),
+      'primary_release_date.lte': _todayIso(),
       'sort_by': 'popularity.desc',
-      'vote_count.gte': '15',
       'language': 'en-US',
     });
     return ((data?['results'] as List?) ?? [])
         .whereType<Map<String, dynamic>>()
         .where((r) => _isCleanTmdbItem(r))
-        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Drakor Terbaru'))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Film Korea'))
         .toList();
   }
 
@@ -457,34 +565,53 @@ class ApiService {
         .toList();
   }
 
+  /// Koleksi Marvel Studios dinamis (2 request paralel, jauh lebih cepat dari 38 request per-ID)
   static Future<List<MediaItem>> getMarvelCollection() async {
-    final futures = AppConstants.mcuMovieIds.map((id) async {
-      final d = await _tmdbGet('/movie/$id', {'language': 'en-US'});
-      if (d == null || d['id'] == null || !_isCleanTmdbItem(d)) return null;
-      return MediaItem.fromTmdbJson(d, forcedType: 'movie', badge: 'Marvel');
-    });
-    final res = await Future.wait(futures);
-    final list = res.whereType<MediaItem>().toList();
+    final today = _todayIso();
+    final res = await Future.wait([
+      _tmdbGet('/discover/movie', {
+        'with_companies': '420',
+        'primary_release_date.lte': today,
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
+      _tmdbGet('/discover/movie', {
+        'with_companies': '420',
+        'primary_release_date.lte': today,
+        'sort_by': 'primary_release_date.desc',
+        'vote_count.gte': '50',
+        'language': 'en-US',
+      }),
+    ]);
+
+    final seen = <String>{};
+    final list = <MediaItem>[];
+    for (final data in res) {
+      for (final d in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
+        if (!_isCleanTmdbItem(d)) continue;
+        final id = (d['id'] ?? '').toString();
+        if (id.isEmpty || !seen.add(id)) continue;
+        list.add(MediaItem.fromTmdbJson(d, forcedType: 'movie', badge: 'Marvel'));
+      }
+    }
     list.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
-    const endgameEncore = MediaItem(
-      id: 'cx_indomax_2026_avengers-endgame-encore',
-      tmdbId: null,
-      subTmdbId: '299534',
-      title: 'Avengers: Endgame Encore',
-      originalTitle: 'Avengers: Endgame Encore',
-      mediaType: 'movie',
-      overview:
-          'Avengers: Endgame Encore (2026) — Edisi rilis ulang bioskop September 2026 berdurasi 185 menit dengan tambahan adegan eksklusif menuju Avengers: Doomsday.',
-      posterUrl: '${AppConstants.tmdbImageBase}/w500/jtDv3lCnST0fZRvdYFwR5CVwK2x.jpg',
-      backdropUrl: '${AppConstants.tmdbImageBase}/w1280/7RyHsO4yDXtBv1zUU3mTpHeQ0d5.jpg',
-      releaseDate: '2026-09-23',
-      rating: 8.4,
-      badge: 'Encore 2026',
-      provider: 'indomax',
-      runtimeMinutes: 185,
-      genres: ['Action', 'Adventure', 'Sci-Fi'],
-    );
-    return [endgameEncore, ...list];
+    return list;
+  }
+
+  static Future<List<MediaItem>> getSimilarMedia(String id, String mediaType) async {
+    final type = mediaType == 'tv' ? 'tv' : 'movie';
+    var data = await _tmdbGet('/$type/$id/recommendations', {'language': 'en-US', 'page': '1'});
+    var results = (data?['results'] as List?) ?? [];
+    if (results.isEmpty) {
+      data = await _tmdbGet('/$type/$id/similar', {'language': 'en-US', 'page': '1'});
+      results = (data?['results'] as List?) ?? [];
+    }
+    return results
+        .whereType<Map<String, dynamic>>()
+        .where((r) => _isCleanTmdbItem(r))
+        .take(15)
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: type, badge: type == 'tv' ? 'Series' : 'Film'))
+        .toList();
   }
 
   static Future<MediaItem?> getDetails(String id, String mediaType) async {

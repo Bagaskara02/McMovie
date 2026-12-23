@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/media_item.dart';
 
@@ -85,6 +86,62 @@ class StorageService {
   static const String _watchlistKey = 'mcmovies_watchlist_v1';
   static const String _historyKey = 'mcmovies_history_v1';
   static const String _subPrefsKey = 'mcmovies_sub_prefs_v1';
+  static const String _homeCacheKey = 'mcmovies_home_cache_v2';
+  static const Duration _homeCacheTtl = Duration(minutes: 15);
+
+  static final ValueNotifier<Set<String>> watchlistIds = ValueNotifier<Set<String>>({});
+
+  static Future<Map<String, List<MediaItem>>?> loadHomeCache({bool allowStale = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_homeCacheKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAt = (decoded['savedAtMs'] as num?)?.toInt() ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - savedAt;
+      if (!allowStale && age > _homeCacheTtl.inMilliseconds) return null;
+      final sections = decoded['sections'] as Map<String, dynamic>? ?? const {};
+      final result = <String, List<MediaItem>>{};
+      sections.forEach((key, value) {
+        if (value is List) {
+          result[key] = value
+              .whereType<Map>()
+              .map((e) => MediaItem.fromStorageJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      });
+      return result.isNotEmpty ? result : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> isHomeCacheFresh() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_homeCacheKey);
+    if (raw == null || raw.isEmpty) return false;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAt = (decoded['savedAtMs'] as num?)?.toInt() ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - savedAt;
+      return age <= _homeCacheTtl.inMilliseconds;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> saveHomeCache(Map<String, List<MediaItem>> sections) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = <String, dynamic>{
+        'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+        'sections': sections.map(
+          (k, list) => MapEntry(k, list.take(24).map((e) => e.toJson()).toList()),
+        ),
+      };
+      await prefs.setString(_homeCacheKey, jsonEncode(payload));
+    } catch (_) {}
+  }
 
   static Future<SubtitlePrefs> getSubtitlePrefs() async {
     final prefs = await SharedPreferences.getInstance();
@@ -107,12 +164,17 @@ class StorageService {
   static Future<List<MediaItem>> getWatchlist() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_watchlistKey);
-    if (raw == null || raw.isEmpty) return [];
+    if (raw == null || raw.isEmpty) {
+      watchlistIds.value = {};
+      return [];
+    }
     try {
       final list = jsonDecode(raw) as List;
-      return list
+      final items = list
           .map((e) => MediaItem.fromStorageJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      watchlistIds.value = items.map((e) => e.id).toSet();
+      return items;
     } catch (_) {
       return [];
     }
@@ -132,6 +194,7 @@ class StorageService {
     } else {
       list.insert(0, item);
     }
+    watchlistIds.value = list.map((e) => e.id).toSet();
     await prefs.setString(
       _watchlistKey,
       jsonEncode(list.map((e) => e.toJson()).toList()),

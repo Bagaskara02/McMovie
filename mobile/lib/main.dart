@@ -5,9 +5,10 @@ import 'screens/main_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Cap decoded image cache so low-RAM (2-3 GB) devices never hit OOM
-  PaintingBinding.instance.imageCache.maximumSize = 80;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20; // 40 MB
+  // Image cache cukup besar agar scroll cepat poster tetap mulus 60/120fps tanpa decode ulang
+  PaintingBinding.instance.imageCache.maximumSize = 220;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 96 << 20; // 96 MB
+
   final view = WidgetsBinding.instance.platformDispatcher.views.first;
   final shortestSide = view.physicalSize.shortestSide / view.devicePixelRatio;
   if (shortestSide >= 600) {
@@ -19,11 +20,12 @@ void main() async {
   } else {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppTheme.bgBlack,
+      systemNavigationBarColor: Colors.transparent,
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
@@ -39,6 +41,7 @@ class McMoviesApp extends StatelessWidget {
       title: 'McMovies',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      scrollBehavior: const AppScrollBehavior(),
       home: const MainScreen(),
     );
   }

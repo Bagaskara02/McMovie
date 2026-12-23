@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/services/api_service.dart';
 import '../core/theme/app_theme.dart';
 import '../models/media_item.dart';
@@ -7,7 +8,9 @@ import '../widgets/media_card.dart';
 import 'detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final List<MediaItem> initialPopular;
+
+  const SearchScreen({super.key, this.initialPopular = const []});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -20,6 +23,17 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loading = false;
   bool _hasSearched = false;
   String _audioFilter = 'all'; // 'all' | 'dub' | 'sub'
+
+  static const _quickTags = [
+    'Korea',
+    'Netflix',
+    'Indonesia',
+    'Action',
+    'Anime',
+    'Horror',
+    '2026',
+    'Marvel',
+  ];
 
   @override
   void dispose() {
@@ -38,7 +52,15 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 420), () => _performSearch(val));
+    _debounce = Timer(const Duration(milliseconds: 280), () => _performSearch(val));
+  }
+
+  void _applyQuickTag(String tag) {
+    HapticFeedback.selectionClick();
+    _controller.text = tag;
+    _controller.selection = TextSelection.fromPosition(TextPosition(offset: tag.length));
+    _debounce?.cancel();
+    _performSearch(tag);
   }
 
   Future<void> _performSearch(String query) async {
@@ -62,11 +84,15 @@ class _SearchScreenState extends State<SearchScreen> {
   }) {
     final active = _audioFilter == id;
     return GestureDetector(
-      onTap: () => setState(() => _audioFilter = id),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _audioFilter = id);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? activeBg : AppTheme.surfaceCard,
+          color: active ? activeBg : AppTheme.surfaceElevated,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: active ? activeBg : AppTheme.borderHairline,
@@ -90,7 +116,7 @@ class _SearchScreenState extends State<SearchScreen> {
               label,
               style: TextStyle(
                 fontSize: 11.5,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: active ? activeFg : AppTheme.textSecondary,
               ),
             ),
@@ -113,7 +139,7 @@ class _SearchScreenState extends State<SearchScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: isDub ? AppTheme.accentEmerald : Colors.white.withValues(alpha: 0.14),
+              color: isDub ? AppTheme.accentEmerald : AppTheme.accentNetflix,
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -151,29 +177,30 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _buildResultsGrid(List<MediaItem> items) {
+  Widget _buildResultsGrid(List<MediaItem> items, {bool showAudioLabel = true}) {
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 155,
+          maxCrossAxisExtent: 150,
           childAspectRatio: 0.54,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 16,
+          crossAxisSpacing: 11,
+          mainAxisSpacing: 14,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, idx) {
             final item = items[idx];
             return MediaCard(
               item: item,
-              showAudioLabel: true,
+              showAudioLabel: showAudioLabel,
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => DetailScreen(item: item)),
+                buildSmoothRoute(DetailScreen(item: item)),
               ),
             );
           },
           childCount: items.length,
+          addAutomaticKeepAlives: false,
         ),
       ),
     );
@@ -195,9 +222,9 @@ class _SearchScreenState extends State<SearchScreen> {
           height: 42,
           margin: const EdgeInsets.only(right: 16),
           decoration: BoxDecoration(
-            color: AppTheme.surfaceCard,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppTheme.borderHairline),
+            color: AppTheme.surfaceElevated,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
           ),
           child: TextField(
             controller: _controller,
@@ -207,7 +234,7 @@ class _SearchScreenState extends State<SearchScreen> {
             onSubmitted: _performSearch,
             style: const TextStyle(fontSize: 13.5, color: Colors.white),
             decoration: InputDecoration(
-              hintText: 'Cari film, series, anime, atau dub indo...',
+              hintText: 'Cari film, drakor, anime, atau dub indo...',
               hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
               border: InputBorder.none,
               prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.textSecondary, size: 20),
@@ -220,19 +247,62 @@ class _SearchScreenState extends State<SearchScreen> {
                       },
                     )
                   : null,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
             ),
           ),
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Colors.white))
+          ? const Center(child: CircularProgressIndicator(color: AppTheme.accentNetflixBright))
           : !_hasSearched
-              ? const Center(
-                  child: Text(
-                    'Ketik judul film atau series untuk mulai mencari.',
-                    style: TextStyle(fontSize: 13.5, color: AppTheme.textSecondary),
-                  ),
+              ? CustomScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pencarian Cepat',
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: _quickTags.map((tag) {
+                                return ActionChip(
+                                  onPressed: () => _applyQuickTag(tag),
+                                  backgroundColor: AppTheme.surfaceCard,
+                                  side: const BorderSide(color: AppTheme.borderHairline),
+                                  label: Text(
+                                    tag,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            if (widget.initialPopular.isNotEmpty) ...[
+                              const SizedBox(height: 22),
+                              const Text(
+                                'Populer Hari Ini',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (widget.initialPopular.isNotEmpty)
+                      _buildResultsGrid(widget.initialPopular.take(15).toList(), showAudioLabel: false),
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  ],
                 )
               : _results.isEmpty
                   ? const Center(
@@ -245,14 +315,15 @@ class _SearchScreenState extends State<SearchScreen> {
                       children: [
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                           child: Row(
                             children: [
                               _buildFilterChip(
                                 id: 'all',
                                 label: 'Semua (${_results.length})',
-                                activeBg: Colors.white,
-                                activeFg: Colors.black,
+                                activeBg: AppTheme.accentNetflix,
+                                activeFg: Colors.white,
                               ),
                               const SizedBox(width: 8),
                               _buildFilterChip(
@@ -266,9 +337,8 @@ class _SearchScreenState extends State<SearchScreen> {
                               _buildFilterChip(
                                 id: 'sub',
                                 label: 'Sub Indo / Original (${subItems.length})',
-                                activeBg: Colors.lightBlueAccent,
+                                activeBg: Colors.white,
                                 activeFg: Colors.black,
-                                dotColor: Colors.lightBlueAccent,
                               ),
                             ],
                           ),
@@ -293,13 +363,15 @@ class _SearchScreenState extends State<SearchScreen> {
                                         onPressed: () => setState(() => _audioFilter = 'all'),
                                         child: Text(
                                           'Tampilkan Semua (${_results.length})',
-                                          style: const TextStyle(color: Colors.white),
+                                          style: const TextStyle(
+                                              color: AppTheme.accentNetflixBright),
                                         ),
                                       ),
                                     ],
                                   ),
                                 )
                               : CustomScrollView(
+                                  physics: const BouncingScrollPhysics(),
                                   slivers: [
                                     if (showDub) ...[
                                       SliverToBoxAdapter(

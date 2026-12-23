@@ -55,34 +55,37 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         title: const Text('Koleksi Saya'),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: Colors.white,
+          indicatorColor: AppTheme.accentNetflix,
+          indicatorWeight: 3,
           labelColor: Colors.white,
           unselectedLabelColor: AppTheme.textSecondary,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
           tabs: [
-            Tab(text: 'Watchlist (${_watchlist.length})'),
+            Tab(text: 'Daftar Saya (${_watchlist.length})'),
             Tab(text: 'Riwayat (${_history.length})'),
           ],
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Colors.white))
+          ? const Center(child: CircularProgressIndicator(color: AppTheme.accentNetflixBright))
           : TabBarView(
               controller: _tabController,
               children: [
                 _watchlist.isEmpty
                     ? const Center(
                         child: Text(
-                          'Watchlist masih kosong.',
+                          'Daftar Saya masih kosong.',
                           style: TextStyle(color: AppTheme.textSecondary),
                         ),
                       )
                     : GridView.builder(
+                        physics: const BouncingScrollPhysics(),
                         padding: const EdgeInsets.all(16),
                         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 155,
+                          maxCrossAxisExtent: 150,
                           childAspectRatio: 0.54,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 11,
+                          mainAxisSpacing: 14,
                         ),
                         itemCount: _watchlist.length,
                         itemBuilder: (_, idx) {
@@ -91,7 +94,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                             item: item,
                             onTap: () => Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (_) => DetailScreen(item: item)),
+                              buildSmoothRoute(DetailScreen(item: item)),
                             ).then((_) => _loadData()),
                           );
                         },
@@ -104,6 +107,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                         ),
                       )
                     : GridView.builder(
+                        physics: const BouncingScrollPhysics(),
                         padding: const EdgeInsets.all(16),
                         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 250,
@@ -120,8 +124,8 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                             progress: entry.progress,
                             onTap: () => Navigator.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => PlayerScreen(
+                              buildSmoothRoute(
+                                PlayerScreen(
                                   item: entry.item,
                                   season: entry.season,
                                   episode: entry.episode,
