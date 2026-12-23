@@ -88,7 +88,7 @@ class StorageService {
   static const String _watchlistKey = 'mcmovies_watchlist_v1';
   static const String _historyKey = 'mcmovies_history_v1';
   static const String _subPrefsKey = 'mcmovies_sub_prefs_v1';
-  static const String _homeCacheKey = 'mcmovies_home_cache_v2';
+  static const String _homeCacheKey = 'mcmovies_home_cache_v3';
   static const Duration _homeCacheTtl = Duration(minutes: 15);
 
   static final ValueNotifier<Set<String>> watchlistIds = ValueNotifier<Set<String>>({});

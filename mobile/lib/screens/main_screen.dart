@@ -47,6 +47,7 @@ class _MainScreenState extends State<MainScreen> {
   List<MediaItem> _latestKdrama = [];
   List<MediaItem> _recommendedKdrama = [];
   List<MediaItem> _koreanMovies = [];
+  List<MediaItem> _latestHighRated = [];
   List<MediaItem> _cdrama = [];
   List<MediaItem> _mcu = [];
   List<MediaItem> _updates = [];
@@ -101,6 +102,7 @@ class _MainScreenState extends State<MainScreen> {
         _latestKdrama = cached['latestKdrama'] ?? const [];
         _kdrama = cached['kdrama'] ?? const [];
         _koreanMovies = cached['koreanMovies'] ?? const [];
+        _latestHighRated = cached['latestHighRated'] ?? const [];
         _onTheAirTV = cached['onTheAirTV'] ?? const [];
         _netflixSeries = cached['netflixSeries'] ?? const [];
         _history = hist;
@@ -150,7 +152,7 @@ class _MainScreenState extends State<MainScreen> {
         _loadingPrimary = false;
       });
 
-      // Wave 2a: Indonesia, Dub Indo, Series on-the-air, Drakor Viral & Updates
+      // Wave 2a: Indonesia, Dub Indo, Series terbaru, Drakor Viral, Film & Series Rating Tinggi & Updates
       final wave2a = await Future.wait([
         ApiService.getIndoBioskopLatest(),
         ApiService.getIndoSeriesLatest(),
@@ -159,6 +161,7 @@ class _MainScreenState extends State<MainScreen> {
         ApiService.getNetflixGlobalSeries(),
         ApiService.getPopularTV(),
         ApiService.getKDrama(),
+        ApiService.getLatestHighRatedMixed(),
         ApiService.getLatestUpdates(),
       ]);
 
@@ -171,7 +174,8 @@ class _MainScreenState extends State<MainScreen> {
         _netflixSeries = wave2a[4];
         _popularTV = wave2a[5];
         _kdrama = wave2a[6];
-        _updates = wave2a[7];
+        _latestHighRated = wave2a[7];
+        _updates = wave2a[8];
         _loadingSecondary = false;
       });
 
@@ -187,6 +191,7 @@ class _MainScreenState extends State<MainScreen> {
         'onTheAirTV': _onTheAirTV,
         'netflixSeries': _netflixSeries,
         'koreanMovies': _koreanMovies,
+        'latestHighRated': _latestHighRated,
       });
 
       // Wave 2b: Breather ringan sebelum memuat rail sekunder agar CPU HP tetap adem & 60fps
@@ -779,13 +784,14 @@ class _MainScreenState extends State<MainScreen> {
               },
             ),
           ),
-          if (_koreanMovies.isNotEmpty)
+          if (_latestHighRated.isNotEmpty)
             SliverToBoxAdapter(
               child: ContentRail(
-                eyebrow: 'SINEMA KOREA',
-                title: 'Film Korea Populer Terbaru',
-                items: _koreanMovies,
+                eyebrow: 'TERBARU & RATING TINGGI',
+                title: 'Film & Series Populer Terbaru',
+                items: _latestHighRated,
                 onItemTap: _openDetail,
+                onExploreMore: () => _selectNav(1),
               ),
             ),
           SliverToBoxAdapter(

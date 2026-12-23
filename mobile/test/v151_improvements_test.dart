@@ -76,4 +76,42 @@ void main() {
       expect(ApiService.unpackPacker('<html><body>plain</body></html>'), isEmpty);
     });
   });
+
+  group('ApiService.isRecentReleaseDate', () {
+    test('accepts dates within range and rejects old, future, or invalid dates', () {
+      expect(ApiService.isRecentReleaseDate('2026-12-15', '2025-12-23', '2026-12-23'), isTrue);
+      expect(ApiService.isRecentReleaseDate('2025-12-23', '2025-12-23', '2026-12-23'), isTrue);
+      expect(ApiService.isRecentReleaseDate('1989-12-17', '2025-12-23', '2026-12-23'), isFalse);
+      expect(ApiService.isRecentReleaseDate('2010-07-11', '2025-12-23', '2026-12-23'), isFalse);
+      expect(ApiService.isRecentReleaseDate('2024-02-28', '2025-12-23', '2026-12-23'), isFalse);
+      expect(ApiService.isRecentReleaseDate('2027-01-01', '2025-12-23', '2026-12-23'), isFalse);
+      expect(ApiService.isRecentReleaseDate('', '2025-12-23', '2026-12-23'), isFalse);
+      expect(ApiService.isRecentReleaseDate('2026-12', '2025-12-23', '2026-12-23'), isFalse);
+    });
+  });
+
+  group('ApiService.interleaveMediaLists', () {
+    test('alternates items 1:1, deduplicates by mediaType+id, and respects limit', () {
+      final movies = [
+        const MediaItem(id: '1', title: 'Movie 1', mediaType: 'movie'),
+        const MediaItem(id: '2', title: 'Movie 2', mediaType: 'movie'),
+        const MediaItem(id: '1', title: 'Movie 1 Dup', mediaType: 'movie'),
+        const MediaItem(id: '3', title: 'Movie 3', mediaType: 'movie'),
+      ];
+      final series = [
+        const MediaItem(id: '1', title: 'Series 1', mediaType: 'tv'),
+        const MediaItem(id: '10', title: 'Series 10', mediaType: 'tv'),
+        const MediaItem(id: '11', title: 'Series 11', mediaType: 'tv'),
+      ];
+
+      final mixed = ApiService.interleaveMediaLists(movies, series, limit: 5);
+      expect(mixed.map((e) => '${e.mediaType}_${e.id}').toList(), [
+        'movie_1',
+        'tv_1',
+        'movie_2',
+        'tv_10',
+        'tv_11',
+      ]);
+    });
+  });
 }

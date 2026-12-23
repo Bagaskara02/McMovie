@@ -163,6 +163,41 @@ class ApiService {
   static String _pastIso(int daysAgo) =>
       DateTime.now().subtract(Duration(days: daysAgo)).toIso8601String().substring(0, 10);
 
+  /// Returns true when `dateStr` (`YYYY-MM-DD`) falls inclusively within `[minDate, maxDate]`.
+  static bool isRecentReleaseDate(String dateStr, String minDate, String maxDate) {
+    final clean = dateStr.trim();
+    if (clean.length < 10) return false;
+    final d = clean.substring(0, 10);
+    return d.compareTo(minDate) >= 0 && d.compareTo(maxDate) <= 0;
+  }
+
+  /// Interleaves two media lists 1:1, deduplicating by `mediaType_id` up to `limit`.
+  static List<MediaItem> interleaveMediaLists(
+    List<MediaItem> primary,
+    List<MediaItem> secondary, {
+    int limit = 20,
+  }) {
+    final out = <MediaItem>[];
+    final seen = <String>{};
+    final maxLen = primary.length > secondary.length ? primary.length : secondary.length;
+    for (int i = 0; i < maxLen && out.length < limit; i++) {
+      if (i < primary.length) {
+        final item = primary[i];
+        if (seen.add('${item.mediaType}_${item.id}')) {
+          out.add(item);
+        }
+      }
+      if (out.length >= limit) break;
+      if (i < secondary.length) {
+        final item = secondary[i];
+        if (seen.add('${item.mediaType}_${item.id}')) {
+          out.add(item);
+        }
+      }
+    }
+    return out;
+  }
+
   static String formatIndoMonthBadge(String dateStr, {String fallback = 'ID'}) {
     if (dateStr.length < 7) return fallback;
     final year = dateStr.substring(0, 4);
@@ -254,18 +289,41 @@ class ApiService {
   }
 
   static Future<List<MediaItem>> getOnTheAirTV() async {
+    final today = _todayIso();
+    final minDate = _pastIso(365);
     final res = await Future.wait([
-      _tmdbGet('/trending/tv/day', {'language': 'en-US'}),
-      _tmdbGet('/tv/on_the_air', {'language': 'en-US', 'page': '1'}),
+      _tmdbGet('/discover/tv', {
+        'first_air_date.gte': minDate,
+        'first_air_date.lte': today,
+        'without_genres': '10763,10764,10766,10767',
+        'vote_count.gte': '15',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
+      _tmdbGet('/discover/tv', {
+        'with_networks': '213',
+        'first_air_date.gte': minDate,
+        'first_air_date.lte': today,
+        'without_genres': '10763,10764,10766,10767',
+        'vote_count.gte': '10',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
     ]);
     final seen = <String>{};
     final out = <MediaItem>[];
-    for (final data in res) {
+    final pairs = [
+      (res[0], 'Series Terbaru'),
+      (res[1], 'Netflix'),
+    ];
+    for (final (data, badge) in pairs) {
       for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
         if (!_isCleanTmdbItem(r)) continue;
+        final airDate = (r['first_air_date'] as String?) ?? '';
+        if (!isRecentReleaseDate(airDate, minDate, today)) continue;
         final id = (r['id'] ?? '').toString();
         if (id.isEmpty || !seen.add(id)) continue;
-        out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'On-Going'));
+        out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: badge));
       }
     }
     out.sort((a, b) => b.popularity.compareTo(a.popularity));
@@ -274,6 +332,7 @@ class ApiService {
 
   static Future<List<MediaItem>> getNowPlaying2026({int page = 1}) async {
     final today = _todayIso();
+    final minDate = _pastIso(365);
     final year = DateTime.now().year;
     final res = await Future.wait([
       _tmdbGet('/movie/now_playing', {
@@ -295,6 +354,8 @@ class ApiService {
     for (final data in res) {
       for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
         if (!_isCleanTmdbItem(r)) continue;
+        final relDate = (r['release_date'] as String?) ?? '';
+        if (!isRecentReleaseDate(relDate, minDate, today)) continue;
         final id = (r['id'] ?? '').toString();
         if (id.isEmpty || !seen.add(id)) continue;
         out.add(MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Bioskop $year'));
@@ -302,6 +363,57 @@ class ApiService {
     }
     out.sort((a, b) => b.popularity.compareTo(a.popularity));
     return out;
+  }
+
+  /// Mixed rail: newest releases (last 12 months) with high TMDB ratings (Movies + Series 1:1).
+  static Future<List<MediaItem>> getLatestHighRatedMixed() async {
+    final today = _todayIso();
+    final minDate = _pastIso(365);
+    final res = await Future.wait([
+      _tmdbGet('/discover/movie', {
+        'primary_release_date.gte': minDate,
+        'primary_release_date.lte': today,
+        'vote_average.gte': '7.2',
+        'vote_count.gte': '150',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
+      _tmdbGet('/discover/tv', {
+        'first_air_date.gte': minDate,
+        'first_air_date.lte': today,
+        'without_genres': '10763,10764,10766,10767',
+        'vote_average.gte': '7.5',
+        'vote_count.gte': '30',
+        'sort_by': 'popularity.desc',
+        'language': 'en-US',
+      }),
+    ]);
+
+    final movies = ((res[0]?['results'] as List?) ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((r) =>
+            _isCleanTmdbItem(r) &&
+            isRecentReleaseDate((r['release_date'] as String?) ?? '', minDate, today))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'movie', badge: 'Top Film'))
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.rating.compareTo(a.rating);
+        return cmp != 0 ? cmp : b.popularity.compareTo(a.popularity);
+      });
+
+    final series = ((res[1]?['results'] as List?) ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((r) =>
+            _isCleanTmdbItem(r) &&
+            isRecentReleaseDate((r['first_air_date'] as String?) ?? '', minDate, today))
+        .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Top Series'))
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.rating.compareTo(a.rating);
+        return cmp != 0 ? cmp : b.popularity.compareTo(a.popularity);
+      });
+
+    return interleaveMediaLists(movies, series, limit: 20);
   }
 
   static Future<List<MediaItem>> getPopularMovies({int page = 1}) async {
@@ -340,8 +452,14 @@ class ApiService {
   }
 
   static Future<List<MediaItem>> getNetflixGlobalSeries({int page = 1}) async {
+    final today = _todayIso();
+    final minDate = _pastIso(450);
     final data = await _tmdbGet('/discover/tv', {
       'with_networks': '213',
+      'first_air_date.gte': minDate,
+      'first_air_date.lte': today,
+      'without_genres': '10763,10764,10766,10767',
+      'vote_count.gte': '10',
       'sort_by': 'popularity.desc',
       'language': 'en-US',
       'page': '$page',
@@ -349,7 +467,9 @@ class ApiService {
     final results = (data?['results'] as List?) ?? [];
     return results
         .whereType<Map<String, dynamic>>()
-        .where((r) => _isCleanTmdbItem(r))
+        .where((r) =>
+            _isCleanTmdbItem(r) &&
+            isRecentReleaseDate((r['first_air_date'] as String?) ?? '', minDate, today))
         .map((r) => MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Netflix'))
         .toList();
   }
@@ -624,23 +744,27 @@ class ApiService {
     return out;
   }
 
-  /// Drakor on-going & rilisan terbaru (90–240 hari terakhir) secara dinamis
+  /// Drakor on-going & rilisan terbaru (12 bulan terakhir, tanpa variety/talk) secara dinamis
   static Future<List<MediaItem>> getLatestKDrama() async {
     final today = _todayIso();
+    final minDate = _pastIso(365);
     final res = await Future.wait([
       _tmdbGet('/discover/tv', {
         'with_origin_country': 'KR',
         'with_original_language': 'ko',
+        'first_air_date.gte': minDate,
         'air_date.gte': _pastIso(90),
         'air_date.lte': today,
+        'without_genres': '10763,10764,10766,10767',
         'sort_by': 'popularity.desc',
         'language': 'en-US',
       }),
       _tmdbGet('/discover/tv', {
         'with_origin_country': 'KR',
         'with_original_language': 'ko',
-        'first_air_date.gte': _pastIso(240),
+        'first_air_date.gte': minDate,
         'first_air_date.lte': today,
+        'without_genres': '10763,10764,10766,10767',
         'sort_by': 'popularity.desc',
         'vote_count.gte': '5',
         'language': 'en-US',
@@ -652,6 +776,8 @@ class ApiService {
     for (final data in res) {
       for (final r in ((data?['results'] as List?) ?? []).whereType<Map<String, dynamic>>()) {
         if (!_isCleanTmdbItem(r)) continue;
+        final airDate = (r['first_air_date'] as String?) ?? '';
+        if (!isRecentReleaseDate(airDate, minDate, today)) continue;
         final id = (r['id'] ?? '').toString();
         if (id.isEmpty || !seen.add(id)) continue;
         out.add(MediaItem.fromTmdbJson(r, forcedType: 'tv', badge: 'Drakor Terbaru'));
