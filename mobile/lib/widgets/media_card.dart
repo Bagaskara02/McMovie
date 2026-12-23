@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shimmer/shimmer.dart';
 import '../core/theme/app_theme.dart';
 import '../models/media_item.dart';
 
@@ -78,10 +77,10 @@ class _MediaCardState extends State<MediaCard> {
                           CachedNetworkImage(
                             imageUrl: imgUrl,
                             fit: BoxFit.cover,
-                            filterQuality: FilterQuality.medium,
-                            memCacheWidth: widget.landscape ? 520 : 340,
-                            fadeInDuration: const Duration(milliseconds: 170),
-                            placeholder: (_, _) => const _CardShimmer(),
+                            filterQuality: FilterQuality.low,
+                            memCacheWidth: widget.landscape ? 420 : 280,
+                            fadeInDuration: const Duration(milliseconds: 130),
+                            placeholder: (_, _) => const ColoredBox(color: Color(0xFF16161F)),
                             errorWidget: (_, _, _) => _CardFallback(title: item.title),
                           )
                         else
@@ -303,19 +302,6 @@ class Top10MediaCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _CardShimmer extends StatelessWidget {
-  const _CardShimmer();
-
-  @override
-  Widget build(BuildContext context) {
-    return Shimmer.fromColors(
-      baseColor: const Color(0xFF15151E),
-      highlightColor: const Color(0xFF252534),
-      child: Container(color: const Color(0xFF15151E)),
     );
   }
 }

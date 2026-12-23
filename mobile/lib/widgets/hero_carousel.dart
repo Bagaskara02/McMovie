@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -94,6 +93,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
             },
             child: PageView.builder(
               controller: _pageController,
+              physics: const ClampingScrollPhysics(),
               itemCount: slides.length,
               onPageChanged: (idx) => setState(() => _activeIndex = idx),
               itemBuilder: (context, index) {
@@ -170,8 +170,12 @@ class _HeroSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bgUrl = isWide
-        ? (item.backdropUrl.isNotEmpty ? item.backdropUrl : item.posterUrl)
-        : (item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl);
+        ? item.hdBackdropUrl
+        : (item.hdPosterUrl.isNotEmpty ? item.hdPosterUrl : item.hdBackdropUrl);
+    final mq = MediaQuery.of(context);
+    final targetMemWidth = isWide
+        ? 1600
+        : (mq.size.width * mq.devicePixelRatio).round().clamp(1080, 1600);
 
     return GestureDetector(
       onTap: onDetail,
@@ -182,8 +186,8 @@ class _HeroSlide extends StatelessWidget {
             CachedNetworkImage(
               imageUrl: bgUrl,
               fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              memCacheWidth: isWide ? 1400 : 880,
+              filterQuality: FilterQuality.high,
+              memCacheWidth: targetMemWidth,
               fadeInDuration: const Duration(milliseconds: 220),
               placeholder: (_, _) => Container(color: AppTheme.surfaceCard),
               errorWidget: (_, _, _) => Container(color: AppTheme.surfaceCard),
@@ -376,58 +380,52 @@ class _HeroSlide extends StatelessWidget {
                             valueListenable: StorageService.watchlistIds,
                             builder: (context, ids, _) {
                               final saved = ids.contains(item.id);
-                              return ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                                  child: SizedBox(
-                                    height: 44,
-                                    child: OutlinedButton.icon(
-                                      onPressed: () async {
-                                        HapticFeedback.selectionClick();
-                                        final updated =
-                                            await StorageService.toggleWatchlist(item);
-                                        final nowSaved = updated.any((e) => e.id == item.id);
-                                        if (!context.mounted) return;
-                                        ScaffoldMessenger.of(context)
-                                          ..hideCurrentSnackBar()
-                                          ..showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                nowSaved
-                                                    ? 'Ditambahkan ke Daftar Saya'
-                                                    : 'Dihapus dari Daftar Saya',
-                                              ),
-                                              duration: const Duration(milliseconds: 1400),
-                                            ),
-                                          );
-                                      },
-                                      icon: Icon(
-                                        saved ? Icons.check_rounded : Icons.add_rounded,
-                                        color: saved ? AppTheme.accentNetflixBright : Colors.white,
-                                        size: 20,
-                                      ),
-                                      label: Text(
-                                        saved ? 'Tersimpan' : 'Daftar Saya',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13.5,
+                              return SizedBox(
+                                height: 44,
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    HapticFeedback.selectionClick();
+                                    final updated =
+                                        await StorageService.toggleWatchlist(item);
+                                    final nowSaved = updated.any((e) => e.id == item.id);
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            nowSaved
+                                                ? 'Ditambahkan ke Daftar Saya'
+                                                : 'Dihapus dari Daftar Saya',
+                                          ),
+                                          duration: const Duration(milliseconds: 1400),
                                         ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        backgroundColor: Colors.white.withValues(alpha: 0.14),
-                                        side: BorderSide(
-                                          color: saved
-                                              ? AppTheme.accentNetflix
-                                              : Colors.white.withValues(alpha: 0.24),
-                                        ),
-                                        padding:
-                                            EdgeInsets.symmetric(horizontal: isWide ? 20 : 12),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                      ),
+                                      );
+                                  },
+                                  icon: Icon(
+                                    saved ? Icons.check_rounded : Icons.add_rounded,
+                                    color: saved ? AppTheme.accentNetflixBright : Colors.white,
+                                    size: 20,
+                                  ),
+                                  label: Text(
+                                    saved ? 'Tersimpan' : 'Daftar Saya',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: const Color(0xB8181822),
+                                    side: BorderSide(
+                                      color: saved
+                                          ? AppTheme.accentNetflix
+                                          : Colors.white.withValues(alpha: 0.22),
+                                    ),
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: isWide ? 20 : 12),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                   ),
                                 ),
@@ -436,31 +434,25 @@ class _HeroSlide extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                            child: SizedBox(
-                              width: 44,
-                              height: 44,
-                              child: IconButton(
-                                onPressed: onDetail,
-                                tooltip: 'Detail',
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.white.withValues(alpha: 0.12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    side: BorderSide(
-                                      color: Colors.white.withValues(alpha: 0.2),
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.info_outline_rounded,
-                                  color: Colors.white,
-                                  size: 21,
+                        SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: IconButton(
+                            onPressed: onDetail,
+                            tooltip: 'Detail',
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xB8181822),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.22),
                                 ),
                               ),
+                            ),
+                            icon: const Icon(
+                              Icons.info_outline_rounded,
+                              color: Colors.white,
+                              size: 21,
                             ),
                           ),
                         ),

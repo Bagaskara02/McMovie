@@ -7,7 +7,15 @@ class _ProxyTarget {
   final String url;
   final Map<String, String> headers;
   final String preferredAudioLang;
-  const _ProxyTarget(this.url, this.headers, {this.preferredAudioLang = ''});
+  final int? lockedHeight;
+  final int minAutoHeight;
+  const _ProxyTarget(
+    this.url,
+    this.headers, {
+    this.preferredAudioLang = '',
+    this.lockedHeight,
+    this.minAutoHeight = 0,
+  });
 }
 
 /// On-device loopback HLS proxy that:
@@ -33,6 +41,8 @@ class LocalHlsProxy {
     String url,
     Map<String, String> headers, {
     String preferredAudioLang = '',
+    int? lockedHeight,
+    int minAutoHeight = 0,
   }) {
     if (_targets.length > 6000) {
       final dropCount = _targets.length - 3000;
@@ -42,7 +52,13 @@ class LocalHlsProxy {
       }
     }
     final id = 't${++_seq}';
-    _targets[id] = _ProxyTarget(url, headers, preferredAudioLang: preferredAudioLang);
+    _targets[id] = _ProxyTarget(
+      url,
+      headers,
+      preferredAudioLang: preferredAudioLang,
+      lockedHeight: lockedHeight,
+      minAutoHeight: minAutoHeight,
+    );
     return id;
   }
 
@@ -64,6 +80,8 @@ class LocalHlsProxy {
     String upstreamUrl, {
     Map<String, String>? headers,
     String preferredAudioLang = '',
+    int? lockedHeight,
+    int minAutoHeight = 0,
   }) async {
     await _ensureStarted();
     final port = _server!.port;
@@ -71,6 +89,8 @@ class LocalHlsProxy {
       upstreamUrl,
       Map<String, String>.from(headers ?? const {}),
       preferredAudioLang: preferredAudioLang,
+      lockedHeight: lockedHeight,
+      minAutoHeight: minAutoHeight,
     );
     return 'http://127.0.0.1:$port/hls.m3u8?id=$id';
   }
@@ -113,7 +133,85 @@ class LocalHlsProxy {
 
     final baseUri = res.request?.url ?? Uri.parse(target.url);
     final port = _server!.port;
-    final lines = res.body.split(RegExp(r'\r?\n'));
+    final rawLines = res.body.split(RegExp(r'\r?\n'));
+    final isMaster = rawLines.any((l) => l.trim().startsWith('#EXT-X-STREAM-INF'));
+
+    // Collect master variants to optionally lock resolution or drop low SD (<minAutoHeight)
+    final filteredLines = <String>[];
+    if (isMaster && (target.lockedHeight != null || target.minAutoHeight > 0)) {
+      final headerLines = <String>[];
+      final variants = <({String infLine, String uriLine, int height, int bandwidth})>[];
+
+      for (int i = 0; i < rawLines.length; i++) {
+        final trimmed = rawLines[i].trim();
+        if (trimmed.startsWith('#EXT-X-STREAM-INF')) {
+          String? uriLine;
+          int nextIdx = i;
+          for (int j = i + 1; j < rawLines.length; j++) {
+            final cand = rawLines[j].trim();
+            if (cand.isEmpty) continue;
+            if (!cand.startsWith('#')) {
+              uriLine = cand;
+              nextIdx = j;
+            }
+            break;
+          }
+          if (uriLine != null) {
+            final resMatch =
+                RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).firstMatch(trimmed);
+            final bwMatch =
+                RegExp(r'BANDWIDTH=(\d+)', caseSensitive: false).firstMatch(trimmed);
+            final height = resMatch != null ? int.tryParse(resMatch.group(1)!) ?? 0 : 0;
+            final bw = bwMatch != null ? int.tryParse(bwMatch.group(1)!) ?? 0 : 0;
+            variants.add((infLine: trimmed, uriLine: uriLine, height: height, bandwidth: bw));
+            i = nextIdx;
+            continue;
+          }
+        }
+        headerLines.add(rawLines[i]);
+      }
+
+      List<({String infLine, String uriLine, int height, int bandwidth})> kept = variants;
+      if (variants.isNotEmpty) {
+        if (target.lockedHeight != null) {
+          final want = target.lockedHeight!;
+          final exact = variants.where((v) => v.height == want).toList();
+          if (exact.isNotEmpty) {
+            exact.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+            kept = [exact.first];
+          } else {
+            final gte = variants.where((v) => v.height >= want).toList();
+            if (gte.isNotEmpty) {
+              gte.sort((a, b) {
+                final cmpH = a.height.compareTo(b.height);
+                return cmpH != 0 ? cmpH : b.bandwidth.compareTo(a.bandwidth);
+              });
+              kept = [gte.first];
+            } else {
+              final sorted = [...variants]..sort((a, b) {
+                  final cmpH = b.height.compareTo(a.height);
+                  return cmpH != 0 ? cmpH : b.bandwidth.compareTo(a.bandwidth);
+                });
+              kept = [sorted.first];
+            }
+          }
+        } else if (target.minAutoHeight > 0 &&
+            variants.any((v) => v.height >= target.minAutoHeight)) {
+          kept = variants
+              .where((v) => v.height == 0 || v.height >= target.minAutoHeight)
+              .toList();
+        }
+      }
+
+      filteredLines.addAll(headerLines);
+      for (final v in kept) {
+        filteredLines.add(v.infLine);
+        filteredLines.add(v.uriLine);
+      }
+    } else {
+      filteredLines.addAll(rawLines);
+    }
+
     final out = StringBuffer();
     bool nextLineIsVariant = false;
 
@@ -140,9 +238,9 @@ class LocalHlsProxy {
     }
 
     final hasMatchingAudio = prefLang.isNotEmpty &&
-        lines.any((l) => l.trim().startsWith('#EXT-X-MEDIA:TYPE=AUDIO') && matchesPrefAudio(l));
+        filteredLines.any((l) => l.trim().startsWith('#EXT-X-MEDIA:TYPE=AUDIO') && matchesPrefAudio(l));
 
-    for (final rawLine in lines) {
+    for (final rawLine in filteredLines) {
       var line = rawLine.trim();
       if (line.isEmpty) {
         out.writeln();

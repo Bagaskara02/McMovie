@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -25,7 +23,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   final ScrollController _homeScrollController = ScrollController();
-  double _headerOpacity = 0.0;
+  final ValueNotifier<double> _headerOpacity = ValueNotifier<double>(0.0);
   int _navIndex = 0;
 
   // Home + Catalog Data (100% Dinamis)
@@ -74,14 +72,15 @@ class _MainScreenState extends State<MainScreen> {
 
   void _onHomeScroll() {
     final next = (_homeScrollController.offset / 180).clamp(0.0, 1.0);
-    if ((next - _headerOpacity).abs() > 0.04) {
-      setState(() => _headerOpacity = next);
+    if ((next - _headerOpacity.value).abs() > 0.02) {
+      _headerOpacity.value = next;
     }
   }
 
   @override
   void dispose() {
     _homeScrollController.dispose();
+    _headerOpacity.dispose();
     super.dispose();
   }
 
@@ -310,37 +309,14 @@ class _MainScreenState extends State<MainScreen> {
                 preferredSize: Size.fromHeight(1),
                 child: Divider(height: 1, thickness: 1, color: AppTheme.borderHairline),
               ),
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    margin: const EdgeInsets.only(right: 10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentNetflix,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      'M',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                  const Text(
-                    'McMovies.',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.5,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
+              title: const Text(
+                'McMovies.',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.5,
+                  color: Colors.white,
+                ),
               ),
               actions: [
                 GestureDetector(
@@ -472,18 +448,16 @@ class _MainScreenState extends State<MainScreen> {
           : Stack(
               children: [
                 IndexedStack(index: _navIndex, children: pages),
-                // Floating frosted-glass top header untuk pengalaman Netflix edge-to-edge di HP
+                // Floating top header tanpa BackdropFilter agar scroll 60/120fps mulus di HP
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: _navIndex == 0 ? _headerOpacity * 16 : 16,
-                        sigmaY: _navIndex == 0 ? _headerOpacity * 16 : 16,
-                      ),
-                      child: Container(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _headerOpacity,
+                    builder: (context, headerOpacity, child) {
+                      final op = _navIndex == 0 ? headerOpacity : 1.0;
+                      return Container(
                         padding: EdgeInsets.only(
                           top: MediaQuery.paddingOf(context).top + 6,
                           bottom: 10,
@@ -491,72 +465,53 @@ class _MainScreenState extends State<MainScreen> {
                           right: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: AppTheme.bgObsidian.withValues(
-                            alpha: _navIndex == 0 ? (_headerOpacity * 0.86) : 0.9,
-                          ),
+                          color: _navIndex == 0
+                              ? Color.lerp(Colors.transparent, const Color(0xF009090D), op)
+                              : const Color(0xF009090D),
                           border: Border(
                             bottom: BorderSide(
-                              color: Colors.white.withValues(
-                                alpha: _navIndex == 0 ? (_headerOpacity * 0.08) : 0.08,
-                              ),
+                              color: Colors.white.withValues(alpha: op * 0.08),
                             ),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 27,
-                              height: 27,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                color: AppTheme.accentNetflix,
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                'M',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 15.5,
-                                ),
-                              ),
-                            ),
-                            const Text(
-                              'McMovies.',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_isRefreshing)
-                              const Padding(
-                                padding: EdgeInsets.only(right: 6),
-                                child: SizedBox(
-                                  width: 15,
-                                  height: 15,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppTheme.accentNetflixBright,
-                                  ),
-                                ),
-                              ),
-                            IconButton(
-                              onPressed: _openLibrary,
-                              icon: const Icon(Icons.bookmark_outline_rounded, color: Colors.white),
-                              tooltip: 'Koleksi Saya',
-                            ),
-                            IconButton(
-                              onPressed: _openSearch,
-                              icon: const Icon(Icons.search_rounded, color: Colors.white),
-                              tooltip: 'Cari',
-                            ),
-                          ],
+                        child: child,
+                      );
+                    },
+                    child: Row(
+                      children: [
+                        const Text(
+                          'McMovies.',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
+                        const Spacer(),
+                        if (_isRefreshing)
+                          const Padding(
+                            padding: EdgeInsets.only(right: 6),
+                            child: SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppTheme.accentNetflixBright,
+                              ),
+                            ),
+                          ),
+                        IconButton(
+                          onPressed: _openLibrary,
+                          icon: const Icon(Icons.bookmark_outline_rounded, color: Colors.white),
+                          tooltip: 'Koleksi Saya',
+                        ),
+                        IconButton(
+                          onPressed: _openSearch,
+                          icon: const Icon(Icons.search_rounded, color: Colors.white),
+                          tooltip: 'Cari',
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -564,43 +519,38 @@ class _MainScreenState extends State<MainScreen> {
             ),
       bottomNavigationBar: isWide
           ? null
-          : ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0A0A10).withValues(alpha: 0.88),
-                    border: Border(
-                      top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                  ),
-                  child: BottomNavigationBar(
-                    currentIndex: _navIndex,
-                    onTap: _selectNav,
-                    backgroundColor: Colors.transparent,
-                    elevation: 0,
-                    type: BottomNavigationBarType.fixed,
-                    selectedItemColor: Colors.white,
-                    unselectedItemColor: AppTheme.textMuted,
-                    selectedFontSize: 11,
-                    unselectedFontSize: 10.5,
-                    selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
-                    selectedIconTheme: const IconThemeData(color: AppTheme.accentNetflixBright),
-                    items: const [
-                      BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Beranda'),
-                      BottomNavigationBarItem(icon: Icon(Icons.movie_outlined), label: 'Film'),
-                      BottomNavigationBarItem(icon: Icon(Icons.tv_rounded), label: 'Series'),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.local_fire_department_rounded),
-                        label: 'Indonesia',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.translate_rounded),
-                        label: 'Dub & Asia',
-                      ),
-                    ],
-                  ),
+          : Container(
+              decoration: BoxDecoration(
+                color: const Color(0xF50A0A10),
+                border: Border(
+                  top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
                 ),
+              ),
+              child: BottomNavigationBar(
+                currentIndex: _navIndex,
+                onTap: _selectNav,
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                type: BottomNavigationBarType.fixed,
+                selectedItemColor: Colors.white,
+                unselectedItemColor: AppTheme.textMuted,
+                selectedFontSize: 11,
+                unselectedFontSize: 10.5,
+                selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700),
+                selectedIconTheme: const IconThemeData(color: AppTheme.accentNetflixBright),
+                items: const [
+                  BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Beranda'),
+                  BottomNavigationBarItem(icon: Icon(Icons.movie_outlined), label: 'Film'),
+                  BottomNavigationBarItem(icon: Icon(Icons.tv_rounded), label: 'Series'),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.local_fire_department_rounded),
+                    label: 'Indonesia',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.translate_rounded),
+                    label: 'Dub & Asia',
+                  ),
+                ],
               ),
             ),
     );
@@ -622,10 +572,10 @@ class _MainScreenState extends State<MainScreen> {
       onRefresh: () => _loadAllData(silent: true),
       child: CustomScrollView(
         controller: _homeScrollController,
-        physics: const BouncingScrollPhysics(
+        physics: const ClampingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        cacheExtent: 900,
+        cacheExtent: 600,
         slivers: [
           SliverToBoxAdapter(
             child: HeroCarousel(
@@ -640,7 +590,7 @@ class _MainScreenState extends State<MainScreen> {
               padding: EdgeInsets.fromLTRB(isWide ? 24 : 16, 12, isWide ? 24 : 16, 18),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 child: Row(
                   children: [
                     _QuickPill(
@@ -714,7 +664,7 @@ class _MainScreenState extends State<MainScreen> {
                     height: 178,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
+                      physics: const ClampingScrollPhysics(),
                       padding: EdgeInsets.symmetric(horizontal: isWide ? 24 : 16),
                       itemCount: _history.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 12),
@@ -904,7 +854,7 @@ class _MainScreenState extends State<MainScreen> {
         height: 36,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
+          physics: const ClampingScrollPhysics(),
           padding: EdgeInsets.symmetric(horizontal: isWide ? 24 : 16),
           itemCount: AppConstants.genres.length + 1,
           separatorBuilder: (_, _) => const SizedBox(width: 8),
@@ -1150,10 +1100,10 @@ class _GridPageScaffold extends StatelessWidget {
       edgeOffset: topInset,
       onRefresh: onRetry ?? () async {},
       child: CustomScrollView(
-        physics: const BouncingScrollPhysics(
+        physics: const ClampingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        cacheExtent: 800,
+        cacheExtent: 600,
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
@@ -1227,7 +1177,7 @@ class _GridPageScaffold extends StatelessWidget {
               height: 40,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 padding: EdgeInsets.symmetric(horizontal: hPad),
                 itemCount: filterChips.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),

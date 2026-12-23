@@ -116,9 +116,9 @@ class ContentRail extends StatelessWidget {
                 : (isWide ? (landscape ? 198 : 270) : (landscape ? 174 : 238)),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
+              physics: const ClampingScrollPhysics(),
               clipBehavior: Clip.hardEdge,
-              cacheExtent: 650,
+              cacheExtent: 500,
               addAutomaticKeepAlives: false,
               padding: EdgeInsets.symmetric(horizontal: hPad),
               itemCount: displayItems.length,

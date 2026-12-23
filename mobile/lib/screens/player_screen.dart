@@ -208,7 +208,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   List<SubtitleItem> _subtitles = [];
   int _activeSubtitleIndex = -1;
   int _activeSourceIndex = 0;
-  List<({String label, int height, int bandwidth, String url})>
+  List<({String label, int height, int bandwidth, String url, bool useMasterFilter})>
       _qualityVariants = [];
   int _activeQualityIndex = -1; // -1 = Auto
   bool _switchingQuality = false;
@@ -522,11 +522,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     try {
-      var chosenUrl = source.url;
-      var loadedVariants = <({String label, int height, int bandwidth, String url})>[];
+      var loadedVariants = <({String label, int height, int bandwidth, String url, bool useMasterFilter})>[];
       var lockedQualityIdx = -1;
 
-      // Pre-load HLS variants and lock to 1080p by default so ExoPlayer ABR never drops 1080p -> 720p -> 480p
+      // Pre-load HLS variants and lock to HD/1080p by default so ExoPlayer ABR never drops to 360p
       if (source.type == 'hls') {
         loadedVariants = await ApiService.fetchHlsQualityVariants(
           source.url,
@@ -534,15 +533,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
         );
         if (loadedVariants.isNotEmpty) {
           final idx1080 = loadedVariants.indexWhere((v) => v.height >= 1000 && v.height <= 1200);
+          final idx720 = loadedVariants.indexWhere((v) => v.height >= 700 && v.height < 1000);
+          final idx4k = loadedVariants.indexWhere((v) => v.height >= 2000);
+          final idx480 = loadedVariants.indexWhere((v) => v.height >= 480);
           if (idx1080 >= 0) {
             lockedQualityIdx = idx1080;
-            chosenUrl = loadedVariants[idx1080].url;
-          } else {
-            final idx720 = loadedVariants.indexWhere((v) => v.height >= 700 && v.height < 1000);
-            if (idx720 >= 0) {
-              lockedQualityIdx = idx720;
-              chosenUrl = loadedVariants[idx720].url;
-            }
+          } else if (idx720 >= 0) {
+            lockedQualityIdx = idx720;
+          } else if (idx4k >= 0) {
+            lockedQualityIdx = idx4k;
+          } else if (idx480 >= 0) {
+            lockedQualityIdx = idx480;
           }
         }
       }
@@ -553,21 +554,66 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   widget.item.badge.toLowerCase().contains('k-drama')
               ? 'ko'
               : '');
-      final useProxy = LocalHlsProxy.needsLocalProxy(chosenUrl, source.type);
-      final playUrl = useProxy
-          ? await LocalHlsProxy.instance.buildProxyUrl(
-              chosenUrl,
-              headers: source.headers ?? AppConstants.apiHeaders,
-              preferredAudioLang: prefAudio,
-            )
-          : chosenUrl;
-      final ctrl = VideoPlayerController.networkUrl(
-        Uri.parse(playUrl),
-        formatHint: source.type == 'hls' ? VideoFormat.hls : VideoFormat.other,
-        httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
-      );
+
+      // Try primary variant, plus 1 fallback HD variant on the same server if initialization fails
+      final candidateQualityIdxs = <int>[lockedQualityIdx];
+      if (lockedQualityIdx >= 0) {
+        final fallback720 = loadedVariants.indexWhere(
+          (v) => v.height >= 700 && loadedVariants.indexOf(v) != lockedQualityIdx,
+        );
+        final fallbackAny = fallback720 >= 0
+            ? fallback720
+            : loadedVariants.indexWhere(
+                (v) => v.height >= 480 && loadedVariants.indexOf(v) != lockedQualityIdx,
+              );
+        if (fallbackAny >= 0) {
+          candidateQualityIdxs.add(fallbackAny);
+        }
+      }
+
+      VideoPlayerController? readyCtrl;
+      var activeQualityIdx = lockedQualityIdx;
+      Object? lastErr;
+
+      for (final qIdx in candidateQualityIdxs) {
+        final chosenVariant = (qIdx >= 0 && qIdx < loadedVariants.length)
+            ? loadedVariants[qIdx]
+            : null;
+        final useMasterFilter = chosenVariant?.useMasterFilter == true;
+        final chosenUrl =
+            (chosenVariant != null && !useMasterFilter) ? chosenVariant.url : source.url;
+        final useProxy =
+            useMasterFilter || LocalHlsProxy.needsLocalProxy(chosenUrl, source.type);
+        final playUrl = useProxy
+            ? await LocalHlsProxy.instance.buildProxyUrl(
+                chosenUrl,
+                headers: source.headers ?? AppConstants.apiHeaders,
+                preferredAudioLang: prefAudio,
+                lockedHeight: useMasterFilter ? chosenVariant?.height : null,
+                minAutoHeight: 720,
+              )
+            : chosenUrl;
+        final ctrl = VideoPlayerController.networkUrl(
+          Uri.parse(playUrl),
+          formatHint: source.type == 'hls' ? VideoFormat.hls : VideoFormat.other,
+          httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
+        );
+        try {
+          await ctrl.initialize().timeout(const Duration(seconds: 14));
+          readyCtrl = ctrl;
+          activeQualityIdx = qIdx;
+          break;
+        } catch (err) {
+          lastErr = err;
+          await ctrl.dispose();
+        }
+      }
+
+      if (readyCtrl == null) {
+        throw lastErr ?? Exception('Gagal inisialisasi video');
+      }
+      final ctrl = readyCtrl;
       _controller = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 14));
       if (!mounted) {
         await ctrl.dispose();
         return;
@@ -596,7 +642,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       setState(() {
         _qualityVariants = loadedVariants;
-        _activeQualityIndex = lockedQualityIdx;
+        _activeQualityIndex = activeQualityIdx;
         _playerReady = true;
         _playerError = false;
       });
@@ -1479,24 +1525,60 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   itemBuilder: (_, idx) {
                     final s = _sources[idx];
                     final active = idx == _activeSourceIndex;
+                    final qLabel = (s.quality ?? '').trim();
+                    final isLowRes = qLabel.contains('360') || qLabel.contains('480');
                     return ListTile(
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                         side: BorderSide(
-                          color: active ? Colors.white : AppTheme.borderHairline,
+                          color: active ? AppTheme.accentNetflix : AppTheme.borderHairline,
                         ),
                       ),
-                      tileColor: active ? Colors.white.withValues(alpha: 0.1) : AppTheme.bgObsidian,
+                      tileColor: active
+                          ? AppTheme.accentNetflix.withValues(alpha: 0.14)
+                          : AppTheme.bgObsidian,
                       leading: Icon(
                         active ? Icons.check_circle_rounded : Icons.play_circle_outline_rounded,
-                        color: active ? AppTheme.accentEmerald : Colors.white70,
+                        color: active ? AppTheme.accentNetflixBright : Colors.white70,
                       ),
-                      title: Text(
-                        s.label,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (qLabel.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? AppTheme.accentNetflix
+                                    : (isLowRes
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : Colors.white.withValues(alpha: 0.14)),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                qLabel.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: active
+                                      ? Colors.white
+                                      : (isLowRes ? Colors.white60 : Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       subtitle: Text(
-                        s.type.toUpperCase(),
+                        '${s.type.toUpperCase()}${s.provider.isNotEmpty ? ' • ${s.provider.toUpperCase()}' : ''}',
                         style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                       ),
                       onTap: () {
@@ -1517,8 +1599,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _switchQuality(int qIdx) async {
     if (_switchingQuality || _activeSourceIndex >= _sources.length) return;
     final source = _sources[_activeSourceIndex];
-    final targetUrl = (qIdx >= 0 && qIdx < _qualityVariants.length)
-        ? _qualityVariants[qIdx].url
+    final selectedVariant = (qIdx >= 0 && qIdx < _qualityVariants.length)
+        ? _qualityVariants[qIdx]
+        : null;
+    final useMasterFilter = selectedVariant?.useMasterFilter == true;
+    final targetUrl = (selectedVariant != null && !useMasterFilter)
+        ? selectedVariant.url
         : source.url;
     final currentPos = _controller?.value.position ?? Duration.zero;
 
@@ -1535,12 +1621,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   widget.item.badge.toLowerCase().contains('k-drama')
               ? 'ko'
               : '');
-      final useProxy = LocalHlsProxy.needsLocalProxy(targetUrl, source.type);
+      final useProxy =
+          useMasterFilter || LocalHlsProxy.needsLocalProxy(targetUrl, source.type);
       final playUrl = useProxy
           ? await LocalHlsProxy.instance.buildProxyUrl(
               targetUrl,
               headers: source.headers ?? AppConstants.apiHeaders,
               preferredAudioLang: prefAudio,
+              lockedHeight: useMasterFilter ? selectedVariant?.height : null,
+              minAutoHeight: qIdx == -1 ? 720 : 0,
             )
           : targetUrl;
       final ctrl = VideoPlayerController.networkUrl(

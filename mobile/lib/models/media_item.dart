@@ -132,6 +132,19 @@ class MediaItem {
   bool get isSeries => mediaType == 'tv' || dubEpisodes.length > 1;
   String get year => releaseDate.length >= 4 ? releaseDate.substring(0, 4) : '';
 
+  static String _toOriginalTmdbUrl(String url) {
+    if (url.isEmpty) return url;
+    return url.replaceFirstMapped(
+      RegExp(r'(https?://image\.tmdb\.org/t/p/)(?:w\d+|original)/'),
+      (m) => '${m[1]}original/',
+    );
+  }
+
+  String get hdPosterUrl => _toOriginalTmdbUrl(posterUrl);
+
+  String get hdBackdropUrl =>
+      backdropUrl.isNotEmpty ? _toOriginalTmdbUrl(backdropUrl) : hdPosterUrl;
+
   factory MediaItem.fromTmdbJson(
     Map<String, dynamic> json, {
     String? forcedType,

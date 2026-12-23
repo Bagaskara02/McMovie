@@ -6,7 +6,7 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
-    return const BouncingScrollPhysics(
+    return const ClampingScrollPhysics(
       parent: AlwaysScrollableScrollPhysics(),
     );
   }
