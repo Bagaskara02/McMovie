@@ -57,7 +57,11 @@ class AppTheme {
   static const Color accentNetflix = Color(0xFFE50914);
   static const Color accentNetflixBright = Color(0xFFFF2632);
 
-  static ThemeData get darkTheme {
+  static ThemeData? _cachedDarkTheme;
+
+  static ThemeData get darkTheme => _cachedDarkTheme ??= _buildDarkTheme();
+
+  static ThemeData _buildDarkTheme() {
     final base = ThemeData.dark(useMaterial3: true);
     final jakartaText = GoogleFonts.plusJakartaSansTextTheme(base.textTheme).apply(
       bodyColor: textPrimary,

@@ -114,32 +114,54 @@ class ContentRail extends StatelessWidget {
             height: isTop10
                 ? 188
                 : (isWide ? (landscape ? 198 : 270) : (landscape ? 174 : 238)),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              physics: const ClampingScrollPhysics(),
-              clipBehavior: Clip.hardEdge,
-              cacheExtent: 500,
-              addAutomaticKeepAlives: false,
-              padding: EdgeInsets.symmetric(horizontal: hPad),
-              itemCount: displayItems.length,
-              separatorBuilder: (_, _) => SizedBox(width: isTop10 ? 6 : (isWide ? 14 : 11)),
-              itemBuilder: (context, index) {
-                final item = displayItems[index];
-                if (isTop10) {
-                  return Top10MediaCard(
-                    rank: index + 1,
-                    item: item,
-                    onTap: () => onItemTap(item),
-                  );
-                }
-                return MediaCard(
-                  item: item,
-                  landscape: landscape,
-                  width: cardW,
-                  onTap: () => onItemTap(item),
-                );
-              },
-            ),
+            child: isTop10
+                ? ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const ClampingScrollPhysics(),
+                    clipBehavior: Clip.hardEdge,
+                    cacheExtent: 360,
+                    addAutomaticKeepAlives: false,
+                    addSemanticIndexes: false,
+                    padding: EdgeInsets.symmetric(horizontal: hPad),
+                    itemCount: displayItems.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final item = displayItems[index];
+                      return Top10MediaCard(
+                        rank: index + 1,
+                        item: item,
+                        onTap: () => onItemTap(item),
+                      );
+                    },
+                  )
+                : Builder(
+                    builder: (_) {
+                      final gap = isWide ? 14.0 : 11.0;
+                      return ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        physics: const ClampingScrollPhysics(),
+                        clipBehavior: Clip.hardEdge,
+                        cacheExtent: 360,
+                        itemExtent: cardW + gap,
+                        addAutomaticKeepAlives: false,
+                        addSemanticIndexes: false,
+                        padding: EdgeInsets.only(left: hPad, right: hPad - gap),
+                        itemCount: displayItems.length,
+                        itemBuilder: (context, index) {
+                          final item = displayItems[index];
+                          return Padding(
+                            padding: EdgeInsets.only(right: gap),
+                            child: MediaCard(
+                              item: item,
+                              landscape: landscape,
+                              width: cardW,
+                              onTap: () => onItemTap(item),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
           ),
           SizedBox(height: isWide ? 24 : 20),
         ],

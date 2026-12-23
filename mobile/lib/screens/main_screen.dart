@@ -25,6 +25,7 @@ class _MainScreenState extends State<MainScreen> {
   final ScrollController _homeScrollController = ScrollController();
   final ValueNotifier<double> _headerOpacity = ValueNotifier<double>(0.0);
   int _navIndex = 0;
+  final Set<int> _visitedTabs = {0};
 
   // Home + Catalog Data (100% Dinamis)
   List<MediaItem> _trendingToday = [];
@@ -279,6 +280,7 @@ class _MainScreenState extends State<MainScreen> {
   void _selectNav(int idx) {
     if (_navIndex == idx) return;
     HapticFeedback.selectionClick();
+    _visitedTabs.add(idx);
     setState(() => _navIndex = idx);
   }
 
@@ -289,10 +291,10 @@ class _MainScreenState extends State<MainScreen> {
     final isExtraWide = screenW >= 980;
     final pages = [
       _buildHomeTab(isWide: isWide),
-      _buildMoviesTab(isWide: isWide),
-      _buildSeriesTab(isWide: isWide),
-      _buildIndonesiaTab(isWide: isWide),
-      _buildDubAsiaTab(isWide: isWide),
+      _visitedTabs.contains(1) ? _buildMoviesTab(isWide: isWide) : const SizedBox.shrink(),
+      _visitedTabs.contains(2) ? _buildSeriesTab(isWide: isWide) : const SizedBox.shrink(),
+      _visitedTabs.contains(3) ? _buildIndonesiaTab(isWide: isWide) : const SizedBox.shrink(),
+      _visitedTabs.contains(4) ? _buildDubAsiaTab(isWide: isWide) : const SizedBox.shrink(),
     ];
 
     return Scaffold(
@@ -580,6 +582,8 @@ class _MainScreenState extends State<MainScreen> {
           SliverToBoxAdapter(
             child: HeroCarousel(
               items: heroItems,
+              autoPlay: _navIndex == 0,
+              verticalScrollController: _homeScrollController,
               onPlay: (item) => _openPlayer(item),
               onDetail: _openDetail,
             ),
@@ -662,23 +666,32 @@ class _MainScreenState extends State<MainScreen> {
                   const SizedBox(height: 11),
                   SizedBox(
                     height: 178,
-                    child: ListView.separated(
+                    child: ListView.builder(
                       scrollDirection: Axis.horizontal,
                       physics: const ClampingScrollPhysics(),
-                      padding: EdgeInsets.symmetric(horizontal: isWide ? 24 : 16),
+                      cacheExtent: 360,
+                      itemExtent: 240,
+                      addAutomaticKeepAlives: false,
+                      addSemanticIndexes: false,
+                      padding: EdgeInsets.only(
+                        left: isWide ? 24 : 16,
+                        right: (isWide ? 24 : 16) - 12,
+                      ),
                       itemCount: _history.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 12),
                       itemBuilder: (_, idx) {
                         final entry = _history[idx];
-                        return MediaCard(
-                          item: entry.item,
-                          landscape: true,
-                          progress: entry.progress,
-                          onTap: () => _openPlayer(
-                            entry.item,
-                            startPos: entry.positionSeconds,
-                            season: entry.season,
-                            episode: entry.episode,
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: MediaCard(
+                            item: entry.item,
+                            landscape: true,
+                            progress: entry.progress,
+                            onTap: () => _openPlayer(
+                              entry.item,
+                              startPos: entry.positionSeconds,
+                              season: entry.season,
+                              episode: entry.episode,
+                            ),
                           ),
                         );
                       },
@@ -1278,6 +1291,7 @@ class _GridPageScaffold extends StatelessWidget {
                   },
                   childCount: items.length,
                   addAutomaticKeepAlives: false,
+                  addSemanticIndexes: false,
                 ),
               ),
             ),

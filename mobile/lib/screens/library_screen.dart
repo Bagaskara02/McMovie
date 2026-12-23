@@ -79,7 +79,10 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                         ),
                       )
                     : GridView.builder(
-                        physics: const BouncingScrollPhysics(),
+                        physics: const ClampingScrollPhysics(),
+                        cacheExtent: 500,
+                        addAutomaticKeepAlives: false,
+                        addSemanticIndexes: false,
                         padding: const EdgeInsets.all(16),
                         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 150,
@@ -107,7 +110,10 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                         ),
                       )
                     : GridView.builder(
-                        physics: const BouncingScrollPhysics(),
+                        physics: const ClampingScrollPhysics(),
+                        cacheExtent: 500,
+                        addAutomaticKeepAlives: false,
+                        addSemanticIndexes: false,
                         padding: const EdgeInsets.all(16),
                         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                           maxCrossAxisExtent: 250,

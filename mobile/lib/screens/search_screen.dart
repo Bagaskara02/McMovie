@@ -201,6 +201,7 @@ class _SearchScreenState extends State<SearchScreen> {
           },
           childCount: items.length,
           addAutomaticKeepAlives: false,
+          addSemanticIndexes: false,
         ),
       ),
     );
@@ -256,7 +257,8 @@ class _SearchScreenState extends State<SearchScreen> {
           ? const Center(child: CircularProgressIndicator(color: AppTheme.accentNetflixBright))
           : !_hasSearched
               ? CustomScrollView(
-                  physics: const BouncingScrollPhysics(),
+                  physics: const ClampingScrollPhysics(),
+                  cacheExtent: 500,
                   slivers: [
                     SliverToBoxAdapter(
                       child: Padding(
@@ -315,7 +317,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       children: [
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
+                          physics: const ClampingScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                           child: Row(
                             children: [
@@ -371,7 +373,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                   ),
                                 )
                               : CustomScrollView(
-                                  physics: const BouncingScrollPhysics(),
+                                  physics: const ClampingScrollPhysics(),
+                                  cacheExtent: 500,
                                   slivers: [
                                     if (showDub) ...[
                                       SliverToBoxAdapter(

@@ -166,8 +166,8 @@ class _DetailScreenState extends State<DetailScreen> {
         ? _item.hdBackdropUrl
         : (_item.hdPosterUrl.isNotEmpty ? _item.hdPosterUrl : _item.hdBackdropUrl);
     final heroMemWidth = isWide
-        ? 1600
-        : (mq.size.width * mq.devicePixelRatio).round().clamp(1080, 1600);
+        ? 1280
+        : (mq.size.width * mq.devicePixelRatio).round().clamp(720, 1080);
     final seasonsCount = _item.numberOfSeasons > 0 ? _item.numberOfSeasons : 1;
 
     final metaParts = <String>[
@@ -192,293 +192,296 @@ class _DetailScreenState extends State<DetailScreen> {
             slivers: [
               // Full-bleed Ultra-HD Hero seragam 1:1 dengan slider Home
               SliverToBoxAdapter(
-                child: SizedBox(
-                  height: heroHeight,
-                  width: double.infinity,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (heroImg.isNotEmpty)
-                        CachedNetworkImage(
-                          imageUrl: heroImg,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.high,
-                          memCacheWidth: heroMemWidth,
-                          fadeInDuration: const Duration(milliseconds: 220),
-                          placeholder: (_, _) => const ColoredBox(color: AppTheme.surfaceCard),
-                          errorWidget: (_, _, _) => const ColoredBox(color: AppTheme.surfaceCard),
-                        )
-                      else
-                        const ColoredBox(color: AppTheme.surfaceCard),
-                      if (isWide)
+                child: RepaintBoundary(
+                  child: SizedBox(
+                    height: heroHeight,
+                    width: double.infinity,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (heroImg.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: heroImg,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.medium,
+                            memCacheWidth: heroMemWidth,
+                            fadeInDuration: const Duration(milliseconds: 120),
+                            fadeOutDuration: Duration.zero,
+                            placeholder: (_, _) => const ColoredBox(color: AppTheme.surfaceCard),
+                            errorWidget: (_, _, _) => const ColoredBox(color: AppTheme.surfaceCard),
+                          )
+                        else
+                          const ColoredBox(color: AppTheme.surfaceCard),
+                        if (isWide)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  AppTheme.bgObsidian.withValues(alpha: 0.94),
+                                  AppTheme.bgObsidian.withValues(alpha: 0.62),
+                                  Colors.transparent,
+                                ],
+                                stops: const [0.0, 0.46, 0.88],
+                              ),
+                            ),
+                          ),
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0.0, 0.22, 0.56, 0.86, 1.0],
                               colors: [
-                                AppTheme.bgObsidian.withValues(alpha: 0.94),
-                                AppTheme.bgObsidian.withValues(alpha: 0.62),
+                                Colors.black.withValues(alpha: isWide ? 0.24 : 0.65),
                                 Colors.transparent,
+                                AppTheme.bgObsidian.withValues(alpha: 0.42),
+                                AppTheme.bgObsidian.withValues(alpha: 0.92),
+                                AppTheme.bgObsidian,
                               ],
-                              stops: const [0.0, 0.46, 0.88],
                             ),
                           ),
                         ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const [0.0, 0.22, 0.56, 0.86, 1.0],
-                            colors: [
-                              Colors.black.withValues(alpha: isWide ? 0.24 : 0.65),
-                              Colors.transparent,
-                              AppTheme.bgObsidian.withValues(alpha: 0.42),
-                              AppTheme.bgObsidian.withValues(alpha: 0.92),
-                              AppTheme.bgObsidian,
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Judul, Badge, Metadata & Tombol Aksi menyatu di dalam Hero seperti Home
-                      Positioned(
-                        left: isWide ? 34 : 18,
-                        right: isWide ? 34 : 18,
-                        bottom: 18,
-                        child: Align(
-                          alignment: isWide ? Alignment.bottomLeft : Alignment.bottomCenter,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: isWide ? 560 : double.infinity),
-                            child: Column(
-                              crossAxisAlignment:
-                                  isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Wrap(
-                                  alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _item.isDubIndo
-                                            ? AppTheme.accentEmerald
-                                            : AppTheme.accentNetflix.withValues(alpha: 0.94),
-                                        borderRadius: BorderRadius.circular(99),
-                                      ),
-                                      child: Text(
-                                        _item.isDubIndo
-                                            ? 'DUBBING INDONESIA'
-                                            : (_item.isSeries ? 'TV SERIES' : 'MOVIE'),
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.8,
-                                          color: _item.isDubIndo ? Colors.black : Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                    if (_item.rating > 0)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 9,
-                                          vertical: 3.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xB8181822),
-                                          borderRadius: BorderRadius.circular(99),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.16),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.star_rounded,
-                                              size: 13,
-                                              color: AppTheme.accentAmber,
-                                            ),
-                                            const SizedBox(width: 3),
-                                            Text(
-                                              _item.rating.toStringAsFixed(1),
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppTheme.accentAmber,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  _item.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: isWide ? TextAlign.left : TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: isWide ? 34 : 26,
-                                    fontWeight: FontWeight.w900,
-                                    height: 1.08,
-                                    letterSpacing: -0.6,
-                                    color: Colors.white,
-                                    shadows: const [
-                                      Shadow(
-                                        color: Colors.black54,
-                                        blurRadius: 16,
-                                        offset: Offset(0, 4),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  children: [
-                                    for (int i = 0; i < metaParts.length; i++) ...[
-                                      Text(
-                                        metaParts[i],
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.white70,
-                                        ),
-                                      ),
-                                      if (i < metaParts.length - 1)
-                                        const Text(
-                                          '•',
-                                          style: TextStyle(color: AppTheme.accentNetflix),
-                                        ),
-                                    ],
-                                  ],
-                                ),
-                                if (_item.genres.isNotEmpty) ...[
-                                  const SizedBox(height: 9),
+                        // Judul, Badge, Metadata & Tombol Aksi menyatu di dalam Hero seperti Home
+                        Positioned(
+                          left: isWide ? 34 : 18,
+                          right: isWide ? 34 : 18,
+                          bottom: 18,
+                          child: Align(
+                            alignment: isWide ? Alignment.bottomLeft : Alignment.bottomCenter,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: isWide ? 560 : double.infinity),
+                              child: Column(
+                                crossAxisAlignment:
+                                    isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
                                   Wrap(
                                     alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
                                     spacing: 6,
                                     runSpacing: 6,
-                                    children: _item.genres.take(4).map((g) {
-                                      return Container(
+                                    children: [
+                                      Container(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 9,
-                                          vertical: 3,
+                                          horizontal: 10,
+                                          vertical: 4,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: const Color(0x99181822),
+                                          color: _item.isDubIndo
+                                              ? AppTheme.accentEmerald
+                                              : AppTheme.accentNetflix.withValues(alpha: 0.94),
                                           borderRadius: BorderRadius.circular(99),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.14),
-                                          ),
                                         ),
                                         child: Text(
-                                          g,
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            color: Colors.white70,
-                                            fontWeight: FontWeight.w600,
+                                          _item.isDubIndo
+                                              ? 'DUBBING INDONESIA'
+                                              : (_item.isSeries ? 'TV SERIES' : 'MOVIE'),
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.8,
+                                            color: _item.isDubIndo ? Colors.black : Colors.white,
                                           ),
                                         ),
-                                      );
-                                    }).toList(),
+                                      ),
+                                      if (_item.rating > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 3.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xB8181822),
+                                            borderRadius: BorderRadius.circular(99),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.16),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.star_rounded,
+                                                size: 13,
+                                                color: AppTheme.accentAmber,
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                _item.rating.toStringAsFixed(1),
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppTheme.accentAmber,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                ],
-                                const SizedBox(height: 16),
-                                Row(
-                                  mainAxisAlignment:
-                                      isWide ? MainAxisAlignment.start : MainAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      flex: isWide ? 0 : 1,
-                                      child: SizedBox(
-                                        height: 45,
-                                        child: ElevatedButton.icon(
-                                          onPressed: () => _openPlayer(episode: 1),
-                                          icon: const Icon(
-                                            Icons.play_arrow_rounded,
-                                            color: Colors.black,
-                                            size: 25,
-                                          ),
-                                          label: Text(
-                                            _item.isSeries ? 'Putar Ep 1' : 'Putar Sekarang',
-                                            style: const TextStyle(
-                                              color: Colors.black,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.white,
-                                            elevation: 0,
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: isWide ? 24 : 14,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
-                                            ),
-                                          ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _item.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: isWide ? TextAlign.left : TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: isWide ? 34 : 26,
+                                      fontWeight: FontWeight.w900,
+                                      height: 1.08,
+                                      letterSpacing: -0.6,
+                                      color: Colors.white,
+                                      shadows: const [
+                                        Shadow(
+                                          color: Colors.black54,
+                                          blurRadius: 4,
+                                          offset: Offset(0, 2),
                                         ),
-                                      ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      flex: isWide ? 0 : 1,
-                                      child: SizedBox(
-                                        height: 45,
-                                        child: OutlinedButton.icon(
-                                          onPressed: _toggleWatchlist,
-                                          icon: Icon(
-                                            _isWatchlisted
-                                                ? Icons.check_rounded
-                                                : Icons.add_rounded,
-                                            color: _isWatchlisted
-                                                ? AppTheme.accentNetflixBright
-                                                : Colors.white,
-                                            size: 20,
-                                          ),
-                                          label: Text(
-                                            _isWatchlisted ? 'Tersimpan' : 'Daftar Saya',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 13.5,
-                                            ),
-                                          ),
-                                          style: OutlinedButton.styleFrom(
-                                            backgroundColor: const Color(0xB8181822),
-                                            side: BorderSide(
-                                              color: _isWatchlisted
-                                                  ? AppTheme.accentNetflix
-                                                  : Colors.white.withValues(alpha: 0.22),
-                                            ),
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: isWide ? 20 : 12,
-                                            ),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(10),
-                                            ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    children: [
+                                      for (int i = 0; i < metaParts.length; i++) ...[
+                                        Text(
+                                          metaParts[i],
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white70,
                                           ),
                                         ),
-                                      ),
+                                        if (i < metaParts.length - 1)
+                                          const Text(
+                                            '•',
+                                            style: TextStyle(color: AppTheme.accentNetflix),
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (_item.genres.isNotEmpty) ...[
+                                    const SizedBox(height: 9),
+                                    Wrap(
+                                      alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: _item.genres.take(4).map((g) {
+                                        return Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0x99181822),
+                                            borderRadius: BorderRadius.circular(99),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.14),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            g,
+                                            style: const TextStyle(
+                                              fontSize: 10.5,
+                                              color: Colors.white70,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
                                     ),
                                   ],
-                                ),
-                              ],
+                                  const SizedBox(height: 16),
+                                  Row(
+                                    mainAxisAlignment:
+                                        isWide ? MainAxisAlignment.start : MainAxisAlignment.center,
+                                    children: [
+                                      Expanded(
+                                        flex: isWide ? 0 : 1,
+                                        child: SizedBox(
+                                          height: 45,
+                                          child: ElevatedButton.icon(
+                                            onPressed: () => _openPlayer(episode: 1),
+                                            icon: const Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: Colors.black,
+                                              size: 25,
+                                            ),
+                                            label: Text(
+                                              _item.isSeries ? 'Putar Ep 1' : 'Putar Sekarang',
+                                              style: const TextStyle(
+                                                color: Colors.black,
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: isWide ? 24 : 14,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        flex: isWide ? 0 : 1,
+                                        child: SizedBox(
+                                          height: 45,
+                                          child: OutlinedButton.icon(
+                                            onPressed: _toggleWatchlist,
+                                            icon: Icon(
+                                              _isWatchlisted
+                                                  ? Icons.check_rounded
+                                                  : Icons.add_rounded,
+                                              color: _isWatchlisted
+                                                  ? AppTheme.accentNetflixBright
+                                                  : Colors.white,
+                                              size: 20,
+                                            ),
+                                            label: Text(
+                                              _isWatchlisted ? 'Tersimpan' : 'Daftar Saya',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              backgroundColor: const Color(0xB8181822),
+                                              side: BorderSide(
+                                                color: _isWatchlisted
+                                                    ? AppTheme.accentNetflix
+                                                    : Colors.white.withValues(alpha: 0.22),
+                                              ),
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: isWide ? 20 : 12,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -491,7 +494,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         isWide ? 34 : 18,
                         10,
                         isWide ? 34 : 18,
-                        18,
+                        _item.isSeries ? 12 : 18,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -634,8 +637,8 @@ class _DetailScreenState extends State<DetailScreen> {
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 12),
-                            if (_loadingEpisodes)
+                            if (_loadingEpisodes) ...[
+                              const SizedBox(height: 12),
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 28),
                                 child: Center(
@@ -643,103 +646,8 @@ class _DetailScreenState extends State<DetailScreen> {
                                     color: AppTheme.accentNetflixBright,
                                   ),
                                 ),
-                              )
-                            else
-                              ListView.separated(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: _episodes.length,
-                                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                                itemBuilder: (_, idx) {
-                                  final ep = _episodes[idx];
-                                  return RepaintBoundary(
-                                    child: InkWell(
-                                      onTap: () => _openPlayer(episode: ep.episodeNumber),
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.surfaceCard,
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.06),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius: BorderRadius.circular(8),
-                                              child: ep.stillUrl.isNotEmpty
-                                                  ? CachedNetworkImage(
-                                                      imageUrl: ep.stillUrl,
-                                                      width: 112,
-                                                      height: 64,
-                                                      fit: BoxFit.cover,
-                                                      filterQuality: FilterQuality.medium,
-                                                      memCacheWidth: 420,
-                                                      placeholder: (_, _) => const ColoredBox(
-                                                        color: AppTheme.surfaceElevated,
-                                                      ),
-                                                      errorWidget: (_, _, _) => const ColoredBox(
-                                                        color: AppTheme.surfaceElevated,
-                                                        child: Icon(
-                                                          Icons.play_arrow_rounded,
-                                                          color: Colors.white54,
-                                                        ),
-                                                      ),
-                                                    )
-                                                  : Container(
-                                                      width: 112,
-                                                      height: 64,
-                                                      color: AppTheme.surfaceElevated,
-                                                      child: const Icon(
-                                                        Icons.play_arrow_rounded,
-                                                        color: Colors.white54,
-                                                      ),
-                                                    ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    'Episode ${ep.episodeNumber} • ${ep.name}',
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight: FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                  if (ep.overview.isNotEmpty) ...[
-                                                    const SizedBox(height: 3),
-                                                    Text(
-                                                      ep.overview,
-                                                      maxLines: 2,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 11.5,
-                                                        color: AppTheme.textSecondary,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Icon(
-                                              Icons.play_circle_fill_rounded,
-                                              color: Colors.white,
-                                              size: 28,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
                               ),
+                            ],
                           ],
                         ],
                       ),
@@ -747,6 +655,117 @@ class _DetailScreenState extends State<DetailScreen> {
                   ),
                 ),
               ),
+              if (_item.isSeries && !_loadingEpisodes && _episodes.isNotEmpty)
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (_, idx) {
+                      final ep = _episodes[idx];
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1080),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isWide ? 34 : 18,
+                              0,
+                              isWide ? 34 : 18,
+                              idx < _episodes.length - 1 ? 10 : 18,
+                            ),
+                            child: InkWell(
+                              onTap: () => _openPlayer(episode: ep.episodeNumber),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.surfaceCard,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.06),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      clipBehavior: Clip.hardEdge,
+                                      child: ep.stillUrl.isNotEmpty
+                                          ? CachedNetworkImage(
+                                              imageUrl: ep.stillUrl,
+                                              width: 112,
+                                              height: 64,
+                                              fit: BoxFit.cover,
+                                              filterQuality: FilterQuality.low,
+                                              memCacheWidth: 320,
+                                              fadeInDuration: Duration.zero,
+                                              fadeOutDuration: Duration.zero,
+                                              placeholder: (_, _) => const ColoredBox(
+                                                color: AppTheme.surfaceElevated,
+                                              ),
+                                              errorWidget: (_, _, _) => const ColoredBox(
+                                                color: AppTheme.surfaceElevated,
+                                                child: Icon(
+                                                  Icons.play_arrow_rounded,
+                                                  color: Colors.white54,
+                                                ),
+                                              ),
+                                            )
+                                          : Container(
+                                              width: 112,
+                                              height: 64,
+                                              color: AppTheme.surfaceElevated,
+                                              child: const Icon(
+                                                Icons.play_arrow_rounded,
+                                                color: Colors.white54,
+                                              ),
+                                            ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Episode ${ep.episodeNumber} • ${ep.name}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if (ep.overview.isNotEmpty) ...[
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              ep.overview,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppTheme.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.play_circle_fill_rounded,
+                                      color: Colors.white,
+                                      size: 28,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    childCount: _episodes.length,
+                    addAutomaticKeepAlives: false,
+                    addSemanticIndexes: false,
+                  ),
+                ),
               if (_similar.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -768,7 +787,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 const SliverToBoxAdapter(child: SizedBox(height: 28)),
             ],
           ),
-          // Floating Top Bar tanpa BackdropFilter dan tanpa setState saat scroll
+          // Floating Top Bar tanpa BackdropFilter, Opacity saveLayer, atau setState saat scroll
           Positioned(
             top: 0,
             left: 0,
@@ -810,17 +829,14 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Opacity(
-                          opacity: opacity,
-                          child: Text(
-                            _item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
+                        child: Text(
+                          _item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white.withValues(alpha: opacity),
                           ),
                         ),
                       ),

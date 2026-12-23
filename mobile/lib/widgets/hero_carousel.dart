@@ -12,12 +12,16 @@ class HeroCarousel extends StatefulWidget {
   final List<MediaItem> items;
   final void Function(MediaItem item) onPlay;
   final void Function(MediaItem item) onDetail;
+  final bool autoPlay;
+  final ScrollController? verticalScrollController;
 
   const HeroCarousel({
     super.key,
     required this.items,
     required this.onPlay,
     required this.onDetail,
+    this.autoPlay = true,
+    this.verticalScrollController,
   });
 
   @override
@@ -26,8 +30,8 @@ class HeroCarousel extends StatefulWidget {
 
 class _HeroCarouselState extends State<HeroCarousel> {
   late final PageController _pageController;
+  final ValueNotifier<int> _activeIndex = ValueNotifier<int>(0);
   Timer? _autoTimer;
-  int _activeIndex = 0;
 
   @override
   void initState() {
@@ -38,11 +42,13 @@ class _HeroCarouselState extends State<HeroCarousel> {
 
   void _startAutoSlide() {
     _autoTimer?.cancel();
-    if (widget.items.length <= 1) return;
+    if (!widget.autoPlay || widget.items.length <= 1) return;
     _autoTimer = Timer.periodic(const Duration(milliseconds: 6500), (_) {
-      if (!mounted || !_pageController.hasClients) return;
+      if (!mounted || !_pageController.hasClients || !widget.autoPlay) return;
+      final vc = widget.verticalScrollController;
+      if (vc != null && vc.hasClients && vc.offset > 120) return;
       final count = widget.items.length > 8 ? 8 : widget.items.length;
-      final next = (_activeIndex + 1) % count;
+      final next = (_activeIndex.value + 1) % count;
       _pageController.animateToPage(
         next,
         duration: const Duration(milliseconds: 620),
@@ -54,7 +60,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
   @override
   void didUpdateWidget(covariant HeroCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.items.length != widget.items.length) {
+    if (oldWidget.items.length != widget.items.length ||
+        oldWidget.autoPlay != widget.autoPlay) {
       _startAutoSlide();
     }
   }
@@ -63,6 +70,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
   void dispose() {
     _autoTimer?.cancel();
     _pageController.dispose();
+    _activeIndex.dispose();
     super.dispose();
   }
 
@@ -95,7 +103,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
               controller: _pageController,
               physics: const ClampingScrollPhysics(),
               itemCount: slides.length,
-              onPageChanged: (idx) => setState(() => _activeIndex = idx),
+              onPageChanged: (idx) => _activeIndex.value = idx,
               itemBuilder: (context, index) {
                 final item = slides[index];
                 return _HeroSlide(
@@ -108,45 +116,52 @@ class _HeroCarouselState extends State<HeroCarousel> {
               },
             ),
           ),
-          // Indikator pill Netflix
+          // Indikator pill Netflix (diisolasi agar slide tidak rebuild Hero)
           Positioned(
             bottom: isWide ? 18 : 10,
             left: isWide ? null : 0,
             right: isWide ? 28 : 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(slides.length, (i) {
-                final active = i == _activeIndex;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutCubic,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: active ? 22 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: active
-                        ? AppTheme.accentNetflix
-                        : Colors.white.withValues(alpha: 0.34),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _activeIndex,
+              builder: (context, activeIndex, _) {
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(slides.length, (i) {
+                    final active = i == activeIndex;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: active ? 22 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? AppTheme.accentNetflix
+                            : Colors.white.withValues(alpha: 0.34),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    );
+                  }),
                 );
-              }),
+              },
             ),
           ),
         ],
       ),
     );
 
-    if (!isWide) return ClipRect(child: carousel);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.borderHairline),
+    if (!isWide) return RepaintBoundary(child: ClipRect(child: carousel));
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.borderHairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: carousel,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: carousel,
       ),
     );
   }
@@ -174,110 +189,112 @@ class _HeroSlide extends StatelessWidget {
         : (item.hdPosterUrl.isNotEmpty ? item.hdPosterUrl : item.hdBackdropUrl);
     final mq = MediaQuery.of(context);
     final targetMemWidth = isWide
-        ? 1600
-        : (mq.size.width * mq.devicePixelRatio).round().clamp(1080, 1600);
+        ? 1280
+        : (mq.size.width * mq.devicePixelRatio).round().clamp(720, 1080);
 
-    return GestureDetector(
-      onTap: onDetail,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (bgUrl.isNotEmpty)
-            CachedNetworkImage(
-              imageUrl: bgUrl,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
-              memCacheWidth: targetMemWidth,
-              fadeInDuration: const Duration(milliseconds: 220),
-              placeholder: (_, _) => Container(color: AppTheme.surfaceCard),
-              errorWidget: (_, _, _) => Container(color: AppTheme.surfaceCard),
-            )
-          else
-            Container(color: AppTheme.surfaceCard),
-          if (isWide)
+    return RepaintBoundary(
+      child: GestureDetector(
+        onTap: onDetail,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (bgUrl.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: bgUrl,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                memCacheWidth: targetMemWidth,
+                fadeInDuration: const Duration(milliseconds: 120),
+                fadeOutDuration: Duration.zero,
+                placeholder: (_, _) => Container(color: AppTheme.surfaceCard),
+                errorWidget: (_, _, _) => Container(color: AppTheme.surfaceCard),
+              )
+            else
+              Container(color: AppTheme.surfaceCard),
+            if (isWide)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      AppTheme.bgObsidian.withValues(alpha: 0.94),
+                      AppTheme.bgObsidian.withValues(alpha: 0.62),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.46, 0.88],
+                  ),
+                ),
+              ),
+            // Gradient atas & bawah sinema OLED
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                   colors: [
-                    AppTheme.bgObsidian.withValues(alpha: 0.94),
-                    AppTheme.bgObsidian.withValues(alpha: 0.62),
+                    Colors.black.withValues(alpha: isWide ? 0.22 : 0.72),
                     Colors.transparent,
+                    AppTheme.bgObsidian.withValues(alpha: 0.42),
+                    AppTheme.bgObsidian.withValues(alpha: 0.92),
+                    AppTheme.bgObsidian,
                   ],
-                  stops: const [0.0, 0.46, 0.88],
+                  stops: const [0.0, 0.22, 0.56, 0.85, 1.0],
                 ),
               ),
             ),
-          // Gradient atas & bawah sinema OLED
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: isWide ? 0.22 : 0.72),
-                  Colors.transparent,
-                  AppTheme.bgObsidian.withValues(alpha: 0.42),
-                  AppTheme.bgObsidian.withValues(alpha: 0.92),
-                  AppTheme.bgObsidian,
-                ],
-                stops: const [0.0, 0.22, 0.56, 0.85, 1.0],
-              ),
-            ),
-          ),
-          // Konten Hero
-          Positioned(
-            left: isWide ? 34 : 18,
-            right: isWide ? 34 : 18,
-            bottom: isWide ? 36 : 30,
-            child: Align(
-              alignment: isWide ? Alignment.bottomLeft : Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: isWide ? 540 : double.infinity),
-                child: Column(
-                  crossAxisAlignment:
-                      isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Badge #1 Trending Hari Ini
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accentNetflix.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        '#$rank TRENDING HARI INI',
-                        style: const TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: Colors.white,
+            // Konten Hero
+            Positioned(
+              left: isWide ? 34 : 18,
+              right: isWide ? 34 : 18,
+              bottom: isWide ? 36 : 30,
+              child: Align(
+                alignment: isWide ? Alignment.bottomLeft : Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: isWide ? 540 : double.infinity),
+                  child: Column(
+                    crossAxisAlignment:
+                        isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Badge #1 Trending Hari Ini
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentNetflix.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '#$rank TRENDING HARI INI',
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: isWide ? TextAlign.left : TextAlign.center,
-                      style: TextStyle(
-                        fontSize: isWide ? 34 : 26,
-                        fontWeight: FontWeight.w900,
-                        height: 1.08,
-                        letterSpacing: -0.6,
-                        color: Colors.white,
-                        shadows: const [
-                          Shadow(
-                            color: Colors.black54,
-                            blurRadius: 16,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
+                      const SizedBox(height: 10),
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: isWide ? TextAlign.left : TextAlign.center,
+                        style: TextStyle(
+                          fontSize: isWide ? 34 : 26,
+                          fontWeight: FontWeight.w900,
+                          height: 1.08,
+                          letterSpacing: -0.6,
+                          color: Colors.white,
+                          shadows: const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
@@ -464,6 +481,7 @@ class _HeroSlide extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -6,8 +6,8 @@ import 'screens/main_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Image cache cukup besar agar scroll cepat poster tetap mulus 60/120fps tanpa decode ulang
-  PaintingBinding.instance.imageCache.maximumSize = 220;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 96 << 20; // 96 MB
+  PaintingBinding.instance.imageCache.maximumSize = 300;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 140 << 20; // 140 MB
 
   final view = WidgetsBinding.instance.platformDispatcher.views.first;
   final shortestSide = view.physicalSize.shortestSide / view.devicePixelRatio;

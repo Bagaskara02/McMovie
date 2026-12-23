@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/media_item.dart';
 
+String _encodeJsonPayload(Map<String, dynamic> payload) => jsonEncode(payload);
+
 class SubtitlePrefs {
   final String fontId;
   final double fontSize;
@@ -139,7 +141,8 @@ class StorageService {
           (k, list) => MapEntry(k, list.take(24).map((e) => e.toJson()).toList()),
         ),
       };
-      await prefs.setString(_homeCacheKey, jsonEncode(payload));
+      final encoded = await compute(_encodeJsonPayload, payload);
+      await prefs.setString(_homeCacheKey, encoded);
     } catch (_) {}
   }
 
