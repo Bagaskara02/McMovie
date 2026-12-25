@@ -1,7 +1,7 @@
 name: mcmovies
 description: "McMovies - Native Android Streaming App"
 publish_to: 'none'
-version: 1.5.4+30
+version: 1.5.5+31
 
 environment:
   sdk: ^3.8.1
