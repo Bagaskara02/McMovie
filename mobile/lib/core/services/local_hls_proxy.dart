@@ -28,6 +28,9 @@ class LocalHlsProxy {
 
   HttpServer? _server;
   final http.Client _client = http.Client();
+  final HttpClient _ioClient = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..idleTimeout = const Duration(seconds: 30);
   final Map<String, _ProxyTarget> _targets = {};
   int _seq = 0;
 
@@ -63,12 +66,15 @@ class LocalHlsProxy {
   }
 
   /// Returns true for streams that benefit from the local loopback HLS proxy
-  /// (extensionless URLs or hosts known to prepend fake PNG/WebP headers on TS segments).
+  /// (extensionless URLs or hosts requiring Referer/Origin headers or PNG header stripping).
   static bool needsLocalProxy(String url, String type) {
     if (type != 'hls') return false;
     final lower = url.toLowerCase();
     if (lower.contains('planetaryodyssey.xyz') ||
         lower.contains('ngcloud.app') ||
+        lower.contains('doomsday.mom') ||
+        lower.contains('hscow.com') ||
+        lower.contains('fcxmb.com') ||
         lower.contains('vixsrc.to')) {
       return true;
     }
@@ -158,10 +164,18 @@ class LocalHlsProxy {
           }
           if (uriLine != null) {
             final resMatch =
-                RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).firstMatch(trimmed);
+                RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).firstMatch(trimmed);
             final bwMatch =
                 RegExp(r'BANDWIDTH=(\d+)', caseSensitive: false).firstMatch(trimmed);
-            final height = resMatch != null ? int.tryParse(resMatch.group(1)!) ?? 0 : 0;
+            final w = resMatch != null ? int.tryParse(resMatch.group(1)!) ?? 0 : 0;
+            final h = resMatch != null ? int.tryParse(resMatch.group(2)!) ?? 0 : 0;
+            final height = (w >= 3400 || h >= 2000)
+                ? 2160
+                : (w >= 1800 || h >= 1000)
+                    ? 1080
+                    : (w >= 1200 || h >= 700)
+                        ? 720
+                        : h;
             final bw = bwMatch != null ? int.tryParse(bwMatch.group(1)!) ?? 0 : 0;
             variants.add((infLine: trimmed, uriLine: uriLine, height: height, bandwidth: bw));
             i = nextIdx;
@@ -317,8 +331,65 @@ class LocalHlsProxy {
 
     final isPngWrappedHost = target.url.toLowerCase().contains('planetaryodyssey.xyz');
 
+    if (!isPngWrappedHost) {
+      final rangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+      int lastIoStatus = HttpStatus.serviceUnavailable;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          final upReq = await _ioClient
+              .getUrl(Uri.parse(target.url))
+              .timeout(const Duration(seconds: 12));
+          segHeaders.forEach((k, v) => upReq.headers.set(k, v));
+          if (rangeHeader != null && rangeHeader.isNotEmpty) {
+            upReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
+          }
+          if (attempt > 0) {
+            upReq.headers.set(HttpHeaders.connectionHeader, 'close');
+          }
+          final upRes = await upReq.close().timeout(const Duration(seconds: 25));
+          lastIoStatus = upRes.statusCode;
+          if (upRes.statusCode >= 500 && attempt < 2) {
+            await upRes.drain<void>().catchError((_) {});
+            await Future.delayed(Duration(milliseconds: 220 * (attempt + 1)));
+            continue;
+          }
+          if (upRes.statusCode != HttpStatus.ok &&
+              upRes.statusCode != HttpStatus.partialContent) {
+            await upRes.drain<void>().catchError((_) {});
+            req.response.statusCode = upRes.statusCode;
+            await req.response.close();
+            return;
+          }
+          req.response.statusCode = upRes.statusCode;
+          req.response.headers.set(HttpHeaders.contentTypeHeader, 'video/mp2t');
+          if (upRes.contentLength >= 0) {
+            req.response.headers.set(HttpHeaders.contentLengthHeader, upRes.contentLength);
+          }
+          final cr = upRes.headers.value(HttpHeaders.contentRangeHeader);
+          if (cr != null && cr.isNotEmpty) {
+            req.response.headers.set(HttpHeaders.contentRangeHeader, cr);
+          }
+          try {
+            await upRes.pipe(req.response);
+          } catch (_) {
+            // Client aborted or seeked mid-segment; swallow safely
+            try {
+              await req.response.close();
+            } catch (_) {}
+          }
+          return;
+        } catch (_) {
+          if (attempt < 2) {
+            await Future.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+          }
+        }
+      }
+      req.response.statusCode = lastIoStatus;
+      await req.response.close();
+      return;
+    }
+
     // Retry up to 6 times if Nova CDN returns a 72-byte dummy WebP decoy or transient 5xx/timeout.
-    // For AES-128 encrypted hosts like VixSrc, pass bytes through untouched (no 0x47 plaintext check!).
     for (int attempt = 0; attempt < 6; attempt++) {
       try {
         final attemptHeaders = Map<String, String>.from(segHeaders);
@@ -338,10 +409,6 @@ class LocalHlsProxy {
         }
 
         final raw = res.bodyBytes;
-        if (!isPngWrappedHost) {
-          cleanBytes = raw;
-          break;
-        }
 
         final tsOffset = _findMpegTsOffset(raw);
         if (tsOffset < 0) {

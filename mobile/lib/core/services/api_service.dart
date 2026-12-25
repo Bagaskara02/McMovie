@@ -829,23 +829,25 @@ class ApiService {
         .toList();
   }
 
-  /// Koleksi Marvel Studios dinamis (2 request paralel, jauh lebih cepat dari 38 request per-ID)
+  static List<MediaItem>? _cachedMarvel;
+
+  /// Koleksi lengkap Marvel Studios live-action (3 halaman paralel: 54 film, termasuk seluruh MCU + Avengers terbaru)
   static Future<List<MediaItem>> getMarvelCollection() async {
+    if (_cachedMarvel != null && _cachedMarvel!.isNotEmpty) {
+      return _cachedMarvel!;
+    }
     final today = _todayIso();
     final res = await Future.wait([
-      _tmdbGet('/discover/movie', {
-        'with_companies': '420',
-        'primary_release_date.lte': today,
-        'sort_by': 'popularity.desc',
-        'language': 'en-US',
-      }),
-      _tmdbGet('/discover/movie', {
-        'with_companies': '420',
-        'primary_release_date.lte': today,
-        'sort_by': 'primary_release_date.desc',
-        'vote_count.gte': '50',
-        'language': 'en-US',
-      }),
+      for (int p = 1; p <= 3; p++)
+        _tmdbGet('/discover/movie', {
+          'with_companies': '420',
+          'without_genres': '99,16',
+          'vote_count.gte': '200',
+          'primary_release_date.lte': today,
+          'sort_by': 'primary_release_date.desc',
+          'language': 'en-US',
+          'page': '$p',
+        }),
     ]);
 
     final seen = <String>{};
@@ -859,7 +861,169 @@ class ApiService {
       }
     }
     list.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
+    if (list.isNotEmpty) {
+      _cachedMarvel = list;
+    }
     return list;
+  }
+
+  /// Returns true if `bytes` contains three consecutive 188-byte MPEG-TS `0x47` sync bytes.
+  static bool hasValidMpegTsSync(Uint8List bytes) {
+    if (bytes.length < 377) return false;
+    final limit = bytes.length - 377 < 4096 ? bytes.length - 377 : 4096;
+    for (int i = 0; i <= limit; i++) {
+      if (bytes[i] == 0x47 && bytes[i + 188] == 0x47 && bytes[i + 376] == 0x47) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Maps CinemaScope (e.g. `1920x800`) and standard video dimensions to canonical height buckets.
+  static int effectiveResolutionHeight(int width, int height) {
+    if (width >= 3400 || height >= 2000) return 2160;
+    if (width >= 1800 || height >= 1000) return 1080;
+    if (width >= 1200 || height >= 700) return 720;
+    if (width >= 800 || height >= 460) return 480;
+    if (width >= 500 || height >= 340) return 360;
+    return height;
+  }
+
+  static String qualityLabelFromDimensions(int width, int height, {String fallback = 'HD'}) {
+    final eff = effectiveResolutionHeight(width, height);
+    if (eff >= 2000) return '4K';
+    if (eff >= 1000) return '1080p';
+    if (eff >= 700) return '720p';
+    if (eff >= 460) return '480p';
+    if (eff >= 340) return '360p';
+    return fallback;
+  }
+
+  /// Pure-Dart H.264 SPS parser for MPEG-TS segments (including PNG-prefixed segments).
+  static ({int width, int height})? detectH264ResolutionFromTs(Uint8List bytes) {
+    if (bytes.length < 377) return null;
+    var off = -1;
+    final limit = bytes.length - 377 < 4096 ? bytes.length - 377 : 4096;
+    for (int i = 0; i <= limit; i++) {
+      if (bytes[i] == 0x47 && bytes[i + 188] == 0x47 && bytes[i + 376] == 0x47) {
+        off = i;
+        break;
+      }
+    }
+    if (off < 0) return null;
+
+    final byPid = <int, List<int>>{};
+    final end = (off + 131072) < bytes.length ? (off + 131072) : bytes.length;
+    for (int p = off; p + 188 <= end; p += 188) {
+      if (bytes[p] != 0x47) continue;
+      final pid = ((bytes[p + 1] & 0x1F) << 8) | bytes[p + 2];
+      if (pid == 0 || pid == 17 || pid == 0x1000) continue;
+      final afc = (bytes[p + 3] >> 4) & 3;
+      var idx = p + 4;
+      if (afc == 2 || afc == 3) {
+        if (idx >= p + 188) continue;
+        idx += 1 + bytes[idx];
+      }
+      if ((afc == 1 || afc == 3) && idx < p + 188) {
+        byPid.putIfAbsent(pid, () => <int>[]).addAll(bytes.sublist(idx, p + 188));
+      }
+    }
+
+    for (final buf in byPid.values) {
+      final len = buf.length;
+      for (int i = 0; i + 10 < len; i++) {
+        if (buf[i] == 0x00 && buf[i + 1] == 0x00 && buf[i + 2] == 0x01) {
+          final nal = buf[i + 3];
+          if ((nal & 0x1F) == 7) {
+            final spsEnd = (i + 68) < len ? (i + 68) : len;
+            final dims = _parseH264Sps(buf.sublist(i + 4, spsEnd));
+            if (dims != null) return dims;
+          }
+          i += 2;
+        }
+      }
+    }
+    return null;
+  }
+
+  static ({int width, int height})? _parseH264Sps(List<int> raw) {
+    try {
+      final clean = <int>[];
+      for (int i = 0; i < raw.length; i++) {
+        if (i + 2 < raw.length && raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 3) {
+          clean.add(0);
+          clean.add(0);
+          i += 2;
+        } else {
+          clean.add(raw[i]);
+        }
+      }
+      final br = _H264BitReader(clean);
+      final profileIdc = br.readBits(8);
+      br.readBits(8); // constraints
+      br.readBits(8); // level_idc
+      br.readUe(); // seq_parameter_set_id
+
+      const highProfiles = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135};
+      if (highProfiles.contains(profileIdc)) {
+        final chromaFormatIdc = br.readUe();
+        if (chromaFormatIdc == 3) br.readBit();
+        br.readUe(); // bit_depth_luma_minus8
+        br.readUe(); // bit_depth_chroma_minus8
+        br.readBit(); // qpprime_y_zero_transform_bypass_flag
+        if (br.readBit() == 1) {
+          final count = chromaFormatIdc != 3 ? 8 : 12;
+          for (int idx = 0; idx < count; idx++) {
+            if (br.readBit() == 1) {
+              final size = idx < 6 ? 16 : 64;
+              var last = 8;
+              var next = 8;
+              for (int j = 0; j < size; j++) {
+                if (next != 0) {
+                  next = (last + br.readSe() + 256) % 256;
+                }
+                last = next == 0 ? last : next;
+              }
+            }
+          }
+        }
+      }
+
+      br.readUe(); // log2_max_frame_num_minus4
+      final pocType = br.readUe();
+      if (pocType == 0) {
+        br.readUe(); // log2_max_pic_order_cnt_lsb_minus4
+      } else if (pocType == 1) {
+        br.readBit();
+        br.readSe();
+        br.readSe();
+        final nRef = br.readUe();
+        if (nRef > 256) return null;
+        for (int i = 0; i < nRef; i++) {
+          br.readSe();
+        }
+      }
+      br.readUe(); // max_num_ref_frames
+      br.readBit(); // gaps_in_frame_num_value_allowed_flag
+      final picWInMbs = br.readUe() + 1;
+      final picHInMapUnits = br.readUe() + 1;
+      final frameMbsOnly = br.readBit();
+      if (frameMbsOnly == 0) br.readBit();
+      br.readBit(); // direct_8x8_inference_flag
+      var cl = 0, cr = 0, ct = 0, cb = 0;
+      if (br.readBit() == 1) {
+        cl = br.readUe();
+        cr = br.readUe();
+        ct = br.readUe();
+        cb = br.readUe();
+      }
+      final w = picWInMbs * 16 - (cl + cr) * 2;
+      final h = (2 - frameMbsOnly) * picHInMapUnits * 16 - (ct + cb) * 2;
+      if (w >= 160 && w <= 4096 && h >= 120 && h <= 2160) {
+        return (width: w, height: h);
+      }
+    } catch (_) {}
+    return null;
   }
 
   static Future<List<MediaItem>> getSimilarMedia(String id, String mediaType) async {
@@ -1425,12 +1589,12 @@ class ApiService {
         bool isOrigLang,
         int rank,
       })>[];
-      // Nova serves true 4K/1080p multi-variant HLS; Astra/Atlas serve fast HD/1080p
+      // Atlas serves verified true 1080p Blu-ray H.264+AAC; Nova serves multi-variant 4K/1080p (probed live to drop 72B WebP decoys)
       const rankMap = {
+        'Atlas': 9,
         'Nova': 8,
         'Astra': 6,
-        'Atlas': 5,
-        'Lyra': 4,
+        'Lyra': 5,
         'Vega': 3,
         'Elara': 2,
         'Aether': 2,
@@ -1489,39 +1653,144 @@ class ApiService {
         return b.rank.compareTo(a.rank);
       });
 
-      // Verify top 6 candidates IN PARALLEL for fast loading (~1-2s instead of sequential 18s)
+      const vidrockHdrs = {
+        'User-Agent': ua,
+        'Referer': 'https://vidrock.net/',
+        'Origin': 'https://vidrock.net',
+      };
+
+      Future<Uint8List?> probeSegment(String segUrl) async {
+        try {
+          final sr = await http
+              .get(
+                Uri.parse(segUrl),
+                headers: {...vidrockHdrs, 'Range': 'bytes=0-131071'},
+              )
+              .timeout(const Duration(seconds: 5));
+          if (sr.statusCode == 200 || sr.statusCode == 206) {
+            return sr.bodyBytes;
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      // Verify top 6 candidates IN PARALLEL including real segment TS/SPS probing!
       final checked = await Future.wait(
         candidates.take(6).map((c) async {
           try {
             final check = await http
-                .get(
-                  Uri.parse(c.url),
-                  headers: {
-                    'User-Agent': ua,
-                    'Referer': 'https://vidrock.net/',
-                    'Origin': 'https://vidrock.net',
-                  },
-                )
+                .get(Uri.parse(c.url), headers: vidrockHdrs)
                 .timeout(const Duration(seconds: 7));
             if (check.statusCode != 200) return null;
             final body = check.body;
             if (c.type == 'hls' && !body.trimLeft().startsWith('#EXTM3U')) {
               return null;
             }
-            var maxH = 0;
-            for (final m in RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).allMatches(body)) {
-              final h = int.tryParse(m.group(1)!) ?? 0;
-              if (h > maxH) maxH = h;
-            }
-            final detectedQuality = maxH >= 2000
-                ? '4K'
-                : maxH >= 1000 || c.url.contains('/1080/')
+            final baseUri = check.request?.url ?? Uri.parse(c.url);
+            String detectedQuality = 'HD';
+
+            if (c.type == 'hls' && body.contains('#EXT-X-STREAM-INF')) {
+              // Master playlist (e.g. Nova): verify up to 2 HD/4K variants actually return valid MPEG-TS
+              final lines = body.split(RegExp(r'\r?\n'));
+              final variants = <({int effH, String uri})>[];
+              for (int i = 0; i < lines.length; i++) {
+                final line = lines[i].trim();
+                if (!line.startsWith('#EXT-X-STREAM-INF')) continue;
+                String? nextUri;
+                for (int j = i + 1; j < lines.length; j++) {
+                  final cand = lines[j].trim();
+                  if (cand.isEmpty) continue;
+                  if (!cand.startsWith('#')) {
+                    nextUri = cand;
+                  }
+                  break;
+                }
+                if (nextUri == null) continue;
+                final rm = RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).firstMatch(line);
+                final w = rm != null ? int.tryParse(rm.group(1)!) ?? 0 : 0;
+                final h = rm != null ? int.tryParse(rm.group(2)!) ?? 0 : 0;
+                variants.add((effH: effectiveResolutionHeight(w, h), uri: baseUri.resolve(nextUri).toString()));
+              }
+
+              final probeOrder = <({int effH, String uri})>[];
+              final v1080 = variants.where((v) => v.effH == 1080).toList();
+              final v4k = variants.where((v) => v.effH >= 2000).toList();
+              final v720 = variants.where((v) => v.effH == 720).toList();
+              if (v1080.isNotEmpty) {
+                probeOrder.add(v1080.first);
+                if (v720.isNotEmpty) {
+                  probeOrder.add(v720.first);
+                } else if (v4k.isNotEmpty) {
+                  probeOrder.add(v4k.first);
+                }
+              } else if (v4k.isNotEmpty) {
+                probeOrder.add(v4k.first);
+                if (v720.isNotEmpty) {
+                  probeOrder.add(v720.first);
+                }
+              } else if (v720.isNotEmpty) {
+                probeOrder.add(v720.first);
+              } else if (variants.isNotEmpty) {
+                probeOrder.add(variants.first);
+              }
+
+              int? verifiedEffH;
+              for (final v in probeOrder.take(2)) {
+                try {
+                  final vr = await http
+                      .get(Uri.parse(v.uri), headers: vidrockHdrs)
+                      .timeout(const Duration(seconds: 5));
+                  if (vr.statusCode != 200) continue;
+                  final vBase = vr.request?.url ?? Uri.parse(v.uri);
+                  final firstSeg = vr.body
+                      .split(RegExp(r'\r?\n'))
+                      .map((l) => l.trim())
+                      .firstWhere((l) => l.isNotEmpty && !l.startsWith('#'), orElse: () => '');
+                  if (firstSeg.isEmpty) continue;
+                  final segBytes = await probeSegment(vBase.resolve(firstSeg).toString());
+                  if (segBytes != null && hasValidMpegTsSync(segBytes)) {
+                    verifiedEffH = v.effH;
+                    break;
+                  }
+                } catch (_) {}
+              }
+              if (verifiedEffH == null) {
+                return null;
+              }
+              detectedQuality = verifiedEffH >= 2000
+                  ? '4K'
+                  : verifiedEffH >= 1000
+                      ? '1080p'
+                      : verifiedEffH >= 700
+                          ? '720p'
+                          : 'HD';
+            } else if (c.type == 'hls') {
+              // Single-variant media playlist (e.g. Atlas, Lyra): probe seg[0] and decode H.264 SPS
+              final firstSeg = body
+                  .split(RegExp(r'\r?\n'))
+                  .map((l) => l.trim())
+                  .firstWhere((l) => l.isNotEmpty && !l.startsWith('#'), orElse: () => '');
+              if (firstSeg.isEmpty) return null;
+              final segBytes = await probeSegment(baseUri.resolve(firstSeg).toString());
+              if (segBytes == null || !hasValidMpegTsSync(segBytes)) {
+                return null;
+              }
+              final dims = detectH264ResolutionFromTs(segBytes);
+              if (dims != null) {
+                detectedQuality = qualityLabelFromDimensions(dims.width, dims.height);
+              } else {
+                detectedQuality = c.url.contains('/1080/')
                     ? '1080p'
-                    : maxH >= 700 || c.url.contains('/720/')
+                    : c.url.contains('/720/')
                         ? '720p'
-                        : maxH >= 460 || c.url.contains('/480/')
+                        : c.url.contains('/480/')
                             ? '480p'
-                            : 'HD';
+                            : c.url.contains('/360/')
+                                ? '360p'
+                                : 'HD';
+              }
+            }
+
             final origTag = c.isOrigLang ? ' Ori' : '';
             return StreamSource(
               id: 'vidrock_client_${c.srv.toLowerCase()}',
@@ -1530,11 +1799,7 @@ class ApiService {
               type: c.type,
               provider: 'vidrock',
               quality: detectedQuality,
-              headers: const {
-                'User-Agent': ua,
-                'Referer': 'https://vidrock.net/',
-                'Origin': 'https://vidrock.net',
-              },
+              headers: vidrockHdrs,
             );
           } catch (_) {
             return null;
@@ -1623,21 +1888,23 @@ class ApiService {
         return null;
       }
 
-      var maxH = 0;
-      for (final m in RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false)
+      var maxEffH = 0;
+      for (final m in RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false)
           .allMatches(check.body)) {
-        final h = int.tryParse(m.group(1)!) ?? 0;
-        if (h > maxH) maxH = h;
+        final w = int.tryParse(m.group(1)!) ?? 0;
+        final h = int.tryParse(m.group(2)!) ?? 0;
+        final effH = effectiveResolutionHeight(w, h);
+        if (effH > maxEffH) maxEffH = effH;
       }
-      final quality = maxH >= 2000
+      final quality = maxEffH >= 2000
           ? '4K'
-          : maxH >= 1000
+          : maxEffH >= 1000
               ? '1080p'
-              : maxH >= 700
+              : maxEffH >= 700
                   ? '720p'
-                  : maxH >= 460
+                  : maxEffH >= 460
                       ? '480p'
-                      : maxH >= 340
+                      : maxEffH >= 340
                           ? '360p'
                           : (canFhd ? '1080p' : '720p');
 
@@ -1827,6 +2094,9 @@ class ApiService {
               norm.contains('hglink') ||
               norm.contains('streamwish') ||
               norm.contains('playerwish') ||
+              norm.contains('smoothpre.') ||
+              norm.contains('cybervynx.') ||
+              norm.contains('peytonepre.') ||
               norm.contains('/e/')) {
             embedUrls.add(norm);
           }
@@ -1907,20 +2177,22 @@ class ApiService {
                 .timeout(const Duration(seconds: 4));
             if (check.statusCode != 200 || !check.body.trimLeft().startsWith('#EXTM3U')) return;
 
-            var maxH = 0;
-            for (final m in RegExp(r'RESOLUTION=\d+x(\d+)', caseSensitive: false).allMatches(check.body)) {
-              final h = int.tryParse(m.group(1)!) ?? 0;
-              if (h > maxH) maxH = h;
+            var maxEffH = 0;
+            for (final m in RegExp(r'RESOLUTION=(\d+)x(\d+)', caseSensitive: false).allMatches(check.body)) {
+              final w = int.tryParse(m.group(1)!) ?? 0;
+              final h = int.tryParse(m.group(2)!) ?? 0;
+              final effH = effectiveResolutionHeight(w, h);
+              if (effH > maxEffH) maxEffH = effH;
             }
-            final qLabel = maxH >= 2000
+            final qLabel = maxEffH >= 2000
                 ? '4K'
-                : maxH >= 1000
+                : maxEffH >= 1000
                     ? '1080p'
-                    : maxH >= 700
+                    : maxEffH >= 700
                         ? '720p'
-                        : maxH >= 460
+                        : maxEffH >= 460
                             ? '480p'
-                            : maxH >= 340
+                            : maxEffH >= 340
                                 ? '360p'
                                 : 'HD';
             final isKo = originalLanguage.toLowerCase() == 'ko';
@@ -2159,38 +2431,38 @@ class ApiService {
 
     final hasSoftSubs = subtitles.any((s) => s.lang == 'id');
 
-    // Prioritize smooth, verified HD/4K original-audio streams first and demote 360p/480p.
+    // Prioritize smooth, verified 1080p/4K original-audio streams (e.g. Atlas 1080p) ahead of 720p/480p/360p.
     sources.sort((a, b) {
       int qualityScore(String q) {
-        if (q.contains('4k') || q.contains('2160')) return 35;
-        if (q.contains('1080')) return 32;
-        if (q.contains('720')) return 18;
-        if (q.contains('480')) return 2;
-        if (q.contains('360')) return -20;
-        return 12;
+        if (q.contains('4k') || q.contains('2160')) return 42;
+        if (q.contains('1080')) return 40;
+        if (q.contains('720')) return 16;
+        if (q.contains('480')) return -10;
+        if (q.contains('360')) return -30;
+        return 10;
       }
 
       int rankSource(StreamSource s) {
         var score = 0;
         final isKo = origLang == 'ko';
         final q = (s.quality ?? '').toLowerCase();
-        final isHdOrBetter = q.contains('4k') ||
-            q.contains('2160') ||
-            q.contains('1080') ||
-            q.contains('720');
+        final isFullHdOr4k = q.contains('4k') || q.contains('2160') || q.contains('1080');
         if (s.provider == 'vixsrc') {
-          if (isHdOrBetter) {
-            score += 95;
+          if (isFullHdOr4k) {
+            score += 105;
+          } else if (q.contains('720')) {
+            score += 70;
           } else if (q.contains('360')) {
             score -= 10;
           } else {
-            score += 15;
+            score += 20;
           }
         } else if (s.provider == 'indomax') {
           score += (!hasSoftSubs && isKo) ? 110 : -40;
           score += qualityScore(q);
         } else {
           if (s.label.contains(' Ori')) score += 50;
+          if (s.id.contains('atlas')) score += 8;
           score += qualityScore(q);
         }
         return score;
@@ -2367,14 +2639,17 @@ class ApiService {
                 .firstMatch(line);
         final bwMatch =
             RegExp(r'BANDWIDTH=(\d+)', caseSensitive: false).firstMatch(line);
-        final height =
-            resMatch != null ? int.tryParse(resMatch.group(2)!) ?? 0 : 0;
+        final w = resMatch != null ? int.tryParse(resMatch.group(1)!) ?? 0 : 0;
+        final h = resMatch != null ? int.tryParse(resMatch.group(2)!) ?? 0 : 0;
+        final effH = effectiveResolutionHeight(w, h);
         final bw = bwMatch != null ? int.tryParse(bwMatch.group(1)!) ?? 0 : 0;
-        final label = height > 0
-            ? '${height}p'
-            : bw > 0
-                ? '${(bw / 1000).round()} kbps'
-                : 'HD';
+        final label = effH >= 2000
+            ? '4K'
+            : effH > 0
+                ? '${effH}p'
+                : bw > 0
+                    ? '${(bw / 1000).round()} kbps'
+                    : 'HD';
         if (seenLabels.contains(label)) continue;
         seenLabels.add(label);
 
@@ -2382,7 +2657,7 @@ class ApiService {
             hasSeparateAudio ? masterUrl : baseUri.resolve(nextUrl).toString();
         variants.add((
           label: label,
-          height: height,
+          height: effH,
           bandwidth: bw,
           url: resolvedUrl,
           useMasterFilter: hasSeparateAudio,
@@ -2545,5 +2820,46 @@ class ApiService {
       }
     } catch (_) {}
     return null;
+  }
+}
+
+class _H264BitReader {
+  final List<int> _data;
+  int _pos = 0;
+
+  _H264BitReader(this._data);
+
+  int readBit() {
+    final byteIdx = _pos >> 3;
+    if (byteIdx >= _data.length) {
+      throw RangeError('H.264 SPS truncated');
+    }
+    final bit = (_data[byteIdx] >> (7 - (_pos & 7))) & 1;
+    _pos++;
+    return bit;
+  }
+
+  int readBits(int n) {
+    var v = 0;
+    for (int i = 0; i < n; i++) {
+      v = (v << 1) | readBit();
+    }
+    return v;
+  }
+
+  int readUe() {
+    var zeros = 0;
+    while (readBit() == 0) {
+      zeros++;
+      if (zeros > 31) {
+        throw RangeError('Invalid Exp-Golomb code');
+      }
+    }
+    return (1 << zeros) - 1 + readBits(zeros);
+  }
+
+  int readSe() {
+    final v = readUe();
+    return (v & 1) == 1 ? (v + 1) >> 1 : -(v >> 1);
   }
 }

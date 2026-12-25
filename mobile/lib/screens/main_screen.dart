@@ -9,6 +9,7 @@ import '../models/media_item.dart';
 import '../widgets/content_rail.dart';
 import '../widgets/hero_carousel.dart';
 import '../widgets/media_card.dart';
+import 'collection_screen.dart';
 import 'detail_screen.dart';
 import 'library_screen.dart';
 import 'player_screen.dart';
@@ -103,6 +104,7 @@ class _MainScreenState extends State<MainScreen> {
         _kdrama = cached['kdrama'] ?? const [];
         _koreanMovies = cached['koreanMovies'] ?? const [];
         _latestHighRated = cached['latestHighRated'] ?? const [];
+        _mcu = cached['mcu'] ?? const [];
         _onTheAirTV = cached['onTheAirTV'] ?? const [];
         _netflixSeries = cached['netflixSeries'] ?? const [];
         _history = hist;
@@ -152,7 +154,7 @@ class _MainScreenState extends State<MainScreen> {
         _loadingPrimary = false;
       });
 
-      // Wave 2a: Indonesia, Dub Indo, Series terbaru, Drakor Viral, Film & Series Rating Tinggi & Updates
+      // Wave 2a: Indonesia, Dub Indo, Series terbaru, Drakor Viral, Film & Series Rating Tinggi, Marvel & Updates
       final wave2a = await Future.wait([
         ApiService.getIndoBioskopLatest(),
         ApiService.getIndoSeriesLatest(),
@@ -162,6 +164,7 @@ class _MainScreenState extends State<MainScreen> {
         ApiService.getPopularTV(),
         ApiService.getKDrama(),
         ApiService.getLatestHighRatedMixed(),
+        ApiService.getMarvelCollection(),
         ApiService.getLatestUpdates(),
       ]);
 
@@ -175,7 +178,8 @@ class _MainScreenState extends State<MainScreen> {
         _popularTV = wave2a[5];
         _kdrama = wave2a[6];
         _latestHighRated = wave2a[7];
-        _updates = wave2a[8];
+        _mcu = wave2a[8];
+        _updates = wave2a[9];
         _loadingSecondary = false;
       });
 
@@ -192,6 +196,7 @@ class _MainScreenState extends State<MainScreen> {
         'netflixSeries': _netflixSeries,
         'koreanMovies': _koreanMovies,
         'latestHighRated': _latestHighRated,
+        'mcu': _mcu,
       });
 
       // Wave 2b: Breather ringan sebelum memuat rail sekunder agar CPU HP tetap adem & 60fps
@@ -206,7 +211,6 @@ class _MainScreenState extends State<MainScreen> {
         ApiService.getRecommendedKDrama(),
         ApiService.getKoreanMoviesPopular(),
         ApiService.getCDrama(),
-        ApiService.getMarvelCollection(),
       ]);
 
       if (!mounted) return;
@@ -218,7 +222,6 @@ class _MainScreenState extends State<MainScreen> {
         _recommendedKdrama = wave2b[4];
         _koreanMovies = wave2b[5];
         _cdrama = wave2b[6];
-        _mcu = wave2b[7];
       });
     } finally {
       _isRefreshing = false;
@@ -813,6 +816,20 @@ class _MainScreenState extends State<MainScreen> {
                 title: 'Marvel Cinematic Universe',
                 items: _mcu,
                 onItemTap: _openDetail,
+                onExploreMore: () {
+                  Navigator.push(
+                    context,
+                    buildSmoothRoute(
+                      CollectionScreen(
+                        eyebrow: 'MARVEL STUDIOS',
+                        title: 'Marvel Cinematic Universe',
+                        subtitle: 'Koleksi lengkap film Marvel dari Phase 1 hingga terbaru.',
+                        items: _mcu,
+                        onItemTap: _openDetail,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           SliverToBoxAdapter(

@@ -599,7 +599,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
         );
         try {
-          await ctrl.initialize().timeout(const Duration(seconds: 14));
+          await ctrl.initialize().timeout(const Duration(seconds: 20));
           readyCtrl = ctrl;
           activeQualityIdx = qIdx;
           break;
@@ -1638,7 +1638,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         httpHeaders: useProxy ? const {} : (source.headers ?? AppConstants.apiHeaders),
       );
       _controller = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 12));
+      await ctrl.initialize().timeout(const Duration(seconds: 18));
       if (!mounted) {
         await ctrl.dispose();
         return;
@@ -1667,12 +1667,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_activeQualityIndex >= 0 && _activeQualityIndex < _qualityVariants.length) {
       return _qualityVariants[_activeQualityIndex].label;
     }
+    final w = _controller?.value.size.width.round() ?? 0;
     final h = _controller?.value.size.height.round() ?? 0;
-    if (h >= 2000) return '4K';
-    if (h >= 1000) return '1080p';
-    if (h >= 700) return '720p';
-    if (h >= 460) return '480p';
-    if (h >= 340) return '360p';
+    if (w >= 3400 || h >= 2000) return '4K';
+    if (w >= 1800 || h >= 1000) return '1080p';
+    if (w >= 1200 || h >= 700) return '720p';
+    if (w >= 800 || h >= 460) return '480p';
+    if (w >= 500 || h >= 340) return '360p';
     if (_activeSourceIndex < _sources.length) {
       final q = (_sources[_activeSourceIndex].quality ?? '').trim();
       if (q.isNotEmpty && q.toLowerCase() != 'auto') return q;

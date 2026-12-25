@@ -88,7 +88,7 @@ class StorageService {
   static const String _watchlistKey = 'mcmovies_watchlist_v1';
   static const String _historyKey = 'mcmovies_history_v1';
   static const String _subPrefsKey = 'mcmovies_sub_prefs_v1';
-  static const String _homeCacheKey = 'mcmovies_home_cache_v3';
+  static const String _homeCacheKey = 'mcmovies_home_cache_v4';
   static const Duration _homeCacheTtl = Duration(minutes: 15);
 
   static final ValueNotifier<Set<String>> watchlistIds = ValueNotifier<Set<String>>({});
@@ -138,7 +138,7 @@ class StorageService {
       final payload = <String, dynamic>{
         'savedAtMs': DateTime.now().millisecondsSinceEpoch,
         'sections': sections.map(
-          (k, list) => MapEntry(k, list.take(24).map((e) => e.toJson()).toList()),
+          (k, list) => MapEntry(k, list.take(k == 'mcu' ? 60 : 24).map((e) => e.toJson()).toList()),
         ),
       };
       final encoded = await compute(_encodeJsonPayload, payload);
