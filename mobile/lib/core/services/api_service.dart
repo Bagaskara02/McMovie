@@ -2471,28 +2471,33 @@ class ApiService {
       }
     }
 
-    // If still no Indonesian track but an English track exists (e.g. VixSrc English-only),
-    // add synced Auto-Terjemah Indonesian track.
-    if (!item.isDubIndo && !subtitles.any((s) => s.lang == 'id')) {
-      final engTrack = subtitles.where((s) => s.lang == 'en').firstOrNull;
-      if (engTrack != null) {
-        subtitles.insert(
-          0,
-          SubtitleItem(
-            label: 'Indonesia (Auto-Terjemah)',
-            url: 'translate://id/${engTrack.url}',
-            lang: 'id',
-          ),
-        );
-      }
+    // Always ensure a synced Auto-Terjemah backup exists if any clean English track is available
+    final engTrack = subtitles.where((s) => s.lang == 'en').firstOrNull;
+    if (!item.isDubIndo &&
+        engTrack != null &&
+        !subtitles.any((s) => s.url.startsWith('translate://'))) {
+      final hasIndo = subtitles.any((s) => s.lang == 'id');
+      subtitles.add(
+        SubtitleItem(
+          label: hasIndo ? 'Indonesia (Auto-Terjemah Sinkron)' : 'Indonesia (Auto-Terjemah)',
+          url: 'translate://id/${engTrack.url}',
+          lang: 'id',
+        ),
+      );
     }
 
     subtitles.sort((a, b) {
       int rank(SubtitleItem s) {
         if (s.lang == 'id' && !s.url.startsWith('translate://')) return 0;
         if (s.lang == 'id') return 1;
-        if (s.lang == 'en') return 2;
-        return 3;
+        if (s.lang == 'en') {
+          final low = s.label.toLowerCase();
+          if (low.contains('vixsrc')) return 2;
+          if (low.contains('bluray') || low.contains('web-dl')) return 3;
+          if (!low.contains('hi')) return 4;
+          return 5;
+        }
+        return 6;
       }
       return rank(a).compareTo(rank(b));
     });
@@ -2578,10 +2583,12 @@ class ApiService {
             .whereType<Map>()
             .where((e) => (e['file'] ?? '').toString().startsWith('http') && e['label'] != null)
             .toList();
-        for (final e in valid.where((e) => RegExp(r'indo|bahasa', caseSensitive: false).hasMatch(e['label'].toString())).take(3)) {
+        for (final e in valid.where((e) => RegExp(r'indo|bahasa', caseSensitive: false).hasMatch(e['label'].toString())).take(5)) {
           addSub('Indonesia (${e['label'].toString().trim()})', e['file'].toString(), 'id');
         }
-        for (final e in valid.where((e) => RegExp(r'^english\b', caseSensitive: false).hasMatch(e['label'].toString().trim())).take(2)) {
+        final cleanEng = valid.where((e) => RegExp(r'^english(?:\s*\d+)?$', caseSensitive: false).hasMatch(e['label'].toString().trim()));
+        final anyEng = valid.where((e) => RegExp(r'^english\b', caseSensitive: false).hasMatch(e['label'].toString().trim()));
+        for (final e in (cleanEng.isNotEmpty ? cleanEng : anyEng).take(2)) {
           addSub('English (${e['label'].toString().trim()})', e['file'].toString(), 'en');
         }
       } catch (_) {}

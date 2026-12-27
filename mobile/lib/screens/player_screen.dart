@@ -60,7 +60,7 @@ String _cleanCueText(String raw) {
 }
 
 final RegExp _watermarkCueRegex = RegExp(
-  r'\b(indoxxi|idfl|subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|sleepy_?boy|drafeir|mie\s*(?:goreng\s*)?cakalang|galank87|battosai212|dennyhajime|fuj69film|diterjemahkan\s*oleh|terjemahan\s*subtitel|subtitles?\s*(?:by|presented\s*by|oleh)|subbed\s*by|resync\s*by|sync\s*(?:and|&)\s*corrected\s*by|iklan(?:kan)?\s*produk|dukung\s*kami|support\s*dengan\s*like|anggota\s*vip|follow\s*(?:ig|instagram|twitter|tiktok))\b',
+  r'\b(indoxxi|idlix|idfl|subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|sleepy_?boy|drafeir|mie\s*(?:goreng\s*)?cakalang|galank87|battosai212|dennyhajime|fuj69film|nonton\s*film\s*&?\s*serial\s*subtitle\s*indonesia|diterjemahkan\s*oleh|terjemahan\s*subtitel|subtitles?\s*(?:by|presented\s*by|oleh)|subbed\s*by|resync\s*by|sync\s*(?:and|&)\s*corrected\s*by|iklan(?:kan)?\s*produk|dukung\s*kami|support\s*dengan\s*like|anggota\s*vip|follow\s*(?:ig|instagram|twitter|tiktok))\b',
   caseSensitive: false,
 );
 
@@ -897,35 +897,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _autoVerifyAndAlignSubtitles(int durationSec) async {
     if (_userPickedSubtitle || _subtitles.isEmpty || _activeSubtitleIndex < 0) return;
     final indoIndices = <int>[];
-    String? engUrl;
+    final engUrls = <String>[];
+    int? translateIdx;
     for (int i = 0; i < _subtitles.length; i++) {
       final s = _subtitles[i];
-      if (!s.url.startsWith('translate://') &&
-          (s.lang == 'id' || s.label.toLowerCase().contains('indo')) &&
-          indoIndices.length < 5) {
+      if (s.url.startsWith('translate://')) {
+        translateIdx ??= i;
+      } else if ((s.lang == 'id' || s.label.toLowerCase().contains('indo')) &&
+          indoIndices.length < 6) {
         indoIndices.add(i);
-      } else if (engUrl == null && s.lang == 'en') {
-        engUrl = s.url;
+      } else if (s.lang == 'en' && engUrls.length < 3) {
+        engUrls.add(s.url);
       }
     }
     if (indoIndices.isEmpty) return;
 
     try {
       final indoFutures = indoIndices.map((idx) => _fetchCuesCached(_subtitles[idx].url));
-      final engFuture = engUrl != null ? _fetchCuesCached(engUrl) : Future.value(<_SubtitleCue>[]);
-      final results = await Future.wait([Future.wait(indoFutures), engFuture]);
+      final engFutures = engUrls.map((u) => _fetchCuesCached(u));
+      final results = await Future.wait([Future.wait(indoFutures), Future.wait(engFutures)]);
       if (!mounted || _userPickedSubtitle) return;
 
-      final indoCueLists = results[0] as List<List<_SubtitleCue>>;
-      final rawEn = results[1] as List<_SubtitleCue>;
-      final enLastSec = rawEn.isNotEmpty ? rawEn.last.endMs / 1000.0 : 0.0;
-      final enValid = rawEn.length >= 50 &&
-          (durationSec < 900 || (enLastSec >= durationSec * 0.58 && enLastSec <= durationSec + 35));
-      final enCues = enValid ? rawEn : <_SubtitleCue>[];
+      final indoCueLists = results[0];
+      final engCueLists = results[1];
+
+      // Pick the cleanest English reference whose duration matches the actual video
+      List<_SubtitleCue> enCues = const [];
+      for (final rawEn in engCueLists) {
+        final enLastSec = rawEn.isNotEmpty ? rawEn.last.endMs / 1000.0 : 0.0;
+        final enValid = rawEn.length >= 50 &&
+            (durationSec < 900 || (enLastSec >= durationSec * 0.58 && enLastSec <= durationSec + 35));
+        if (enValid) {
+          enCues = rawEn;
+          break;
+        }
+      }
 
       int bestIdx = indoIndices.first;
       double bestScore = -9999.0;
       double bestAutoShift = 0.0;
+      double bestAlignIoU = 0.0;
 
       for (int k = 0; k < indoIndices.length; k++) {
         final trackIdx = indoIndices[k];
@@ -951,10 +962,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (enCues.length >= 50 && cues.length >= 45) {
           final align = _computeSpeechAlignment(cues, enCues);
           score += align.bestIoU * 2.0 - align.bestShiftSec.abs() * 0.002;
-          if (align.bestShiftSec.abs() >= 0.5 &&
-              align.bestIoU >= 0.68 &&
-              (align.bestIoU - align.zeroIoU) >= 0.06) {
+          if (align.bestShiftSec.abs() >= 0.4 &&
+              align.bestIoU >= 0.62 &&
+              (align.bestIoU - align.zeroIoU) >= 0.04) {
             shift = align.bestShiftSec;
+          }
+          if (score > bestScore) {
+            bestAlignIoU = align.bestIoU;
           }
         }
 
@@ -965,7 +979,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }
 
-      if (!mounted || _userPickedSubtitle || bestScore <= -200.0) return;
+      if (!mounted || _userPickedSubtitle) return;
+
+      // If ALL existing Indonesian tracks are out-of-sync (IoU < 0.60 against valid English reference)
+      // or invalid length, automatically synthesize & switch to synced Auto-Terjemah!
+      if ((bestScore <= -200.0 || (enCues.length >= 50 && bestAlignIoU < 0.60)) &&
+          translateIdx != null) {
+        final transCues = await _fetchCuesCached(_subtitles[translateIdx].url);
+        if (!mounted || _userPickedSubtitle) return;
+        if (transCues.length >= 45) {
+          setState(() {
+            _activeSubtitleIndex = translateIdx!;
+            _autoSubOffsetSec = 0.0;
+            _cues = transCues;
+            _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
+          });
+          return;
+        }
+      }
+
+      if (bestScore <= -200.0) return;
       final selectedCues = _parsedSubCache[_subtitles[bestIdx].url] ?? _cues;
       setState(() {
         _activeSubtitleIndex = bestIdx;
