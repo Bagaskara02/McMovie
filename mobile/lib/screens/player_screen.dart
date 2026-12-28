@@ -238,6 +238,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _switchingQuality = false;
   SubtitlePrefs _subPrefs = const SubtitlePrefs();
   double _autoSubOffsetSec = 0.0;
+  double _streamBaseOffsetSec = 0.0;
   bool _userPickedSubtitle = false;
   final Map<String, List<_SubtitleCue>> _parsedSubCache = {};
   List<_SubtitleCue> _cues = [];
@@ -318,7 +319,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   double get _effectiveOffsetSec =>
-      ((_autoSubOffsetSec + _subPrefs.offsetSec) * 10).roundToDouble() / 10.0;
+      ((_streamBaseOffsetSec + _autoSubOffsetSec + _subPrefs.offsetSec) * 10).roundToDouble() / 10.0;
 
   String _lookupCueText(Duration position) {
     if (_activeSubtitleIndex < 0 || _cues.isEmpty) return '';
@@ -902,6 +903,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {
       _episode = epNumber;
       _autoSubOffsetSec = 0.0;
+      _streamBaseOffsetSec = 0.0;
       _userPickedSubtitle = false;
       _parsedSubCache.clear();
       _subPrefs = _subPrefs.copyWith(offsetSec: 0.0);
@@ -963,6 +965,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       double bestAutoShift = 0.0;
       double bestAlignIoU = 0.0;
       double bestDriftSec = 0.0;
+      double bestTrackLastSec = 0.0;
 
       for (int k = 0; k < indoIndices.length; k++) {
         final trackIdx = indoIndices[k];
@@ -1008,10 +1011,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
           bestAutoShift = shift;
           bestAlignIoU = trackIoU;
           bestDriftSec = trackDrift;
+          bestTrackLastSec = lastEndSec;
         }
       }
 
       if (!mounted || _userPickedSubtitle) return;
+
+      // Detect vixsrc Asian-series intro bumper (~7.5s delay + ~16s silent outro => 18-40s longer than NF/EN sub)
+      double detectedStreamOffset = 0.0;
+      final activeSrc = (_activeSourceIndex >= 0 && _activeSourceIndex < _sources.length)
+          ? _sources[_activeSourceIndex]
+          : null;
+      final refLastSec = enCues.isNotEmpty ? enCues.last.endMs / 1000.0 : bestTrackLastSec;
+      if (activeSrc != null &&
+          activeSrc.provider == 'vixsrc' &&
+          durationSec >= 900 &&
+          refLastSec >= durationSec * 0.58 &&
+          (durationSec - refLastSec) >= 18.0 &&
+          (durationSec - refLastSec) <= 40.0) {
+        detectedStreamOffset = 7.5;
+      }
+      _streamBaseOffsetSec = detectedStreamOffset;
 
       // If ALL existing Indonesian tracks are out-of-sync (IoU < 0.65 or progressive drift >= 4s)
       // or invalid length, automatically synthesize & switch to synced Auto-Terjemah!

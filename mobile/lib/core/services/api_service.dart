@@ -1681,7 +1681,10 @@ class ApiService {
             final check = await http
                 .get(Uri.parse(c.url), headers: vidrockHdrs)
                 .timeout(const Duration(seconds: 7));
-            if (check.statusCode != 200) return null;
+            if (check.statusCode != 200) {
+              debugPrint('vidrock ${c.srv} (${c.lang}) playlist status=${check.statusCode}');
+              return null;
+            }
             final body = check.body;
             if (c.type == 'hls' && !body.trimLeft().startsWith('#EXTM3U')) {
               return null;
@@ -1773,6 +1776,7 @@ class ApiService {
               if (firstSeg.isEmpty) return null;
               final segBytes = await probeSegment(baseUri.resolve(firstSeg).toString());
               if (segBytes == null || !hasValidMpegTsSync(segBytes)) {
+                debugPrint('vidrock ${c.srv} (${c.lang}) segProbe failed: bytes=${segBytes?.length} first4=${segBytes?.take(4).toList()}');
                 return null;
               }
               final dims = detectH264ResolutionFromTs(segBytes);
@@ -1801,7 +1805,8 @@ class ApiService {
               quality: detectedQuality,
               headers: vidrockHdrs,
             );
-          } catch (_) {
+          } catch (e) {
+            debugPrint('vidrock ${c.srv} (${c.lang}) err=$e');
             return null;
           }
         }),
@@ -2833,7 +2838,10 @@ class ApiService {
     }
 
     Future<void> translateBatch(List<int> batch) async {
-      final joined = batch.map((idx) => cueTexts[idx]!.replaceAll('\n', ' ')).join('\n@@@\n');
+      final joined = List.generate(
+        batch.length,
+        (k) => '[#$k] ${cueTexts[batch[k]]!.replaceAll('\n', ' ').trim()}',
+      ).join('\n');
       try {
         final uri = Uri.https('translate.googleapis.com', '/translate_a/single', {
           'client': 'gtx',
@@ -2854,12 +2862,19 @@ class ApiService {
             sb.write(seg[0] as String);
           }
         }
-        final parts = sb.toString().split(RegExp(r'\s*@{2,3}\s*'));
+        final indexed = <int, String>{};
+        for (final line in sb.toString().split('\n')) {
+          final m = RegExp(r'^\[\s*#?\s*(\d+)\s*\]\s*(.+)$').firstMatch(line.trim());
+          if (m != null) {
+            final idx = int.tryParse(m.group(1)!);
+            final txt = m.group(2)!.replaceAll('\u00A0', ' ').trim();
+            if (idx != null && idx >= 0 && idx < batch.length && txt.isNotEmpty) {
+              indexed[idx] = txt;
+            }
+          }
+        }
         for (int k = 0; k < batch.length; k++) {
-          final tr = (k < parts.length && parts[k].trim().isNotEmpty)
-              ? parts[k].trim()
-              : cueTexts[batch[k]]!;
-          translatedMap[batch[k]] = tr;
+          translatedMap[batch[k]] = indexed[k] ?? cueTexts[batch[k]]!;
         }
       } catch (_) {}
     }

@@ -38,4 +38,14 @@ void main() {
     expect(res.streams, isNotEmpty);
     expect(res.streams.first.label, contains('Ori'));
   });
+
+  test('Signal (2016) S1E7 Auto-Terjemah produces shift-proof clean Indonesian cues', () async {
+    final vtt = await ApiService.fetchVttText(
+      'translate://id/https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1961163926',
+    );
+    expect(vtt, isNotNull);
+    expect(vtt!, startsWith('WEBVTT'));
+    expect(vtt, isNot(contains('[#0]')));
+    expect(vtt, isNot(contains('\u00A0')));
+  });
 }
