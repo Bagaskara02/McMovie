@@ -2518,6 +2518,7 @@ class ApiService {
       int rankSource(StreamSource s) {
         var score = 0;
         final isKo = origLang == 'ko';
+        final isAsianOrig = isKo || origLang == 'ja' || origLang == 'zh';
         final q = (s.quality ?? '').toLowerCase();
         final isFullHdOr4k = q.contains('4k') || q.contains('2160') || q.contains('1080');
         if (s.provider == 'vixsrc') {
@@ -2534,7 +2535,7 @@ class ApiService {
           score += (!hasSoftSubs && isKo) ? 110 : -40;
           score += qualityScore(q);
         } else {
-          if (s.label.contains(' Ori')) score += 50;
+          if (s.label.contains(' Ori')) score += isAsianOrig ? 95 : 50;
           if (s.id.contains('atlas')) score += 8;
           score += qualityScore(q);
         }

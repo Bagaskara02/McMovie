@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mcmovies/core/services/api_service.dart';
+import 'package:mcmovies/models/media_item.dart';
 
 void main() {
   test('Signal (2016) S1E1 & S1E2 rank NF.WEB-DL Indonesian subtitle #1', () async {
@@ -9,7 +10,6 @@ void main() {
     expect(idSubs1, isNotEmpty);
     final body1 = (await http.get(Uri.parse(idSubs1.first.url))).body;
     final cueCount1 = RegExp(r'-->').allMatches(body1).length;
-    print('S1E1 #1 sub: ${idSubs1.first.label}, cues=$cueCount1, url=${idSubs1.first.url}');
     expect(cueCount1, greaterThanOrEqualTo(950)); // E01.Signal.2016.NF.WEB-DL.srt has 972 cues (vs 903 for drifted cuts)
 
     final s1e2 = await ApiService.fetchFallbackSubtitles('64840', isSeries: true, season: 1, episode: 2);
@@ -17,14 +17,25 @@ void main() {
     expect(idSubs2, isNotEmpty);
     final body2 = (await http.get(Uri.parse(idSubs2.first.url))).body;
     final cueCount2 = RegExp(r'-->').allMatches(body2).length;
-    print('S1E2 #1 sub: ${idSubs2.first.label}, cues=$cueCount2, url=${idSubs2.first.url}');
     expect(cueCount2, greaterThan(700)); // E02.Signal.2016.NF.WEB-DL.srt (782 cues)
   });
 
   test('Signal (2016) S1E3 provides clean English reference for auto-translate fallback', () async {
     final s1e3 = await ApiService.fetchFallbackSubtitles('64840', isSeries: true, season: 1, episode: 3);
     final enSubs3 = s1e3.where((s) => s.lang == 'en').toList();
-    print('S1E3 EN subs: ${enSubs3.map((e) => e.label).toList()}');
     expect(enSubs3, isNotEmpty);
+  });
+
+  test('Signal (2016) S1E1 prioritizes Korean Ori stream matching NF.WEB-DL timing over drifted vixsrc', () async {
+    const item = MediaItem(
+      id: '64840',
+      tmdbId: '64840',
+      title: 'Signal',
+      mediaType: 'tv',
+      originalLanguage: 'ko',
+    );
+    final res = await ApiService.extractStreams(item, season: 1, episode: 1);
+    expect(res.streams, isNotEmpty);
+    expect(res.streams.first.label, contains('Ori'));
   });
 }
