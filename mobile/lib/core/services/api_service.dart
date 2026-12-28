@@ -2869,7 +2869,7 @@ class ApiService {
             final idx = int.tryParse(m.group(1)!);
             final txt = m.group(2)!.replaceAll('\u00A0', ' ').trim();
             if (idx != null && idx >= 0 && idx < batch.length && txt.isNotEmpty) {
-              indexed[idx] = txt;
+              indexed[idx] = _naturalizeIndoSubtitle(txt);
             }
           }
         }
@@ -2892,6 +2892,29 @@ class ApiService {
       out.writeln();
     }
     return out.toString();
+  }
+
+  static String _naturalizeIndoSubtitle(String text) {
+    var out = text.replaceAll('\u00A0', ' ');
+    out = out
+        .replaceAll(RegExp(r'\bAnda sekalian\b', caseSensitive: false), 'kalian')
+        .replaceAll(RegExp(r'\bAnda semua\b', caseSensitive: false), 'kalian semua')
+        .replaceAll(RegExp(r'\bmilik Anda\b', caseSensitive: false), 'milikmu')
+        .replaceAll(RegExp(r'\bkepada Anda\b', caseSensitive: false), 'padamu')
+        .replaceAll(RegExp(r'\bpada Anda\b', caseSensitive: false), 'padamu')
+        .replaceAll(RegExp(r'\buntuk Anda\b', caseSensitive: false), 'untukmu')
+        .replaceAll(RegExp(r'\bdengan Anda\b', caseSensitive: false), 'denganmu')
+        .replaceAll(RegExp(r'\btentang Anda\b', caseSensitive: false), 'tentangmu')
+        .replaceAll(RegExp(r'\bdari Anda\b', caseSensitive: false), 'darimu')
+        .replaceAll(RegExp(r'\boleh Anda\b', caseSensitive: false), 'olehmu')
+        .replaceAll(RegExp(r'\bmenurut Anda\b', caseSensitive: false), 'menurutmu')
+        .replaceAll(RegExp(r'\bApakah Anda\b'), 'Apa kamu')
+        .replaceAll(RegExp(r'\bapakah Anda\b', caseSensitive: false), 'apa kamu');
+    out = out.replaceAllMapped(RegExp(r'(^|[.!?]\s+|-\s+|<i>)\bAnda\b'), (m) => '${m[1]}Kamu');
+    out = out.replaceAll(RegExp(r'\bAnda\b', caseSensitive: false), 'kamu');
+    out = out.replaceAllMapped(RegExp(r'(^|[.!?]\s+|-\s+|<i>)\bsaya\b', caseSensitive: false), (m) => '${m[1]}Aku');
+    out = out.replaceAll(RegExp(r'\bsaya\b', caseSensitive: false), 'aku');
+    return out;
   }
 
   static String _normalizeSubtitleToVtt(String raw) {

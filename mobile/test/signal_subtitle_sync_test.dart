@@ -47,5 +47,6 @@ void main() {
     expect(vtt!, startsWith('WEBVTT'));
     expect(vtt, isNot(contains('[#0]')));
     expect(vtt, isNot(contains('\u00A0')));
+    expect(RegExp(r'\bAnda\b', caseSensitive: false).hasMatch(vtt), isFalse);
   });
 }
