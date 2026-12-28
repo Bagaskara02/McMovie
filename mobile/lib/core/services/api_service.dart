@@ -2615,6 +2615,8 @@ class ApiService {
           if (RegExp(r'\b(trailer|teaser|promo|sample)\b', caseSensitive: false).hasMatch(meta)) return -9999;
           var sc = 0;
           if (RegExp(r'\b(bluray|blu-ray|bdrip|web-dl|webdl|webrip|nf|netflix|dsnp|atvp)\b', caseSensitive: false).hasMatch(meta)) sc += 75;
+          if (RegExp(r'\b(nf|netflix|amzn|dsnp|atvp|hmax)\b', caseSensitive: false).hasMatch(meta)) sc += 60;
+          if (RegExp(r'\bhdtv\b', caseSensitive: false).hasMatch(meta)) sc -= 60;
           if (RegExp(r'\b(cam|hdcam|ts|hdts|telesync|screener)\b', caseSensitive: false).hasMatch(meta)) sc -= 220;
           return sc;
         }

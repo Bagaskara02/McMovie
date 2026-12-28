@@ -69,12 +69,12 @@ bool _isWatermarkCue(String text) {
   return _watermarkCueRegex.hasMatch(text);
 }
 
-({double bestShiftSec, double bestIoU, double zeroIoU}) _computeSpeechAlignment(
+({double bestShiftSec, double bestIoU, double zeroIoU, double driftSec}) _computeSpeechAlignment(
   List<_SubtitleCue> idCues,
   List<_SubtitleCue> enCues,
 ) {
   if (idCues.length < 45 || enCues.length < 45) {
-    return (bestShiftSec: 0.0, bestIoU: 0.0, zeroIoU: 0.0);
+    return (bestShiftSec: 0.0, bestIoU: 0.0, zeroIoU: 0.0, driftSec: 0.0);
   }
   final maxMs = idCues.last.endMs > enCues.last.endMs ? idCues.last.endMs : enCues.last.endMs;
   final bins = ((maxMs / 500).ceil() + 120).clamp(200, 44000);
@@ -98,10 +98,10 @@ bool _isWatermarkCue(String text) {
     }
   }
 
-  double evalShift(int sb, int step) {
+  double evalRange(int sb, int step, int rangeStart, int rangeEnd) {
     int inter = 0, uni = 0;
-    final start = 80 > -sb ? 80 : -sb;
-    final end = (bins - 80) < (bins - sb) ? (bins - 80) : (bins - sb);
+    final start = rangeStart > -sb ? rangeStart : -sb;
+    final end = rangeEnd < (bins - sb) ? rangeEnd : (bins - sb);
     for (int i = start; i < end; i += step) {
       final a = idArr[i];
       final b = enArr[i + sb];
@@ -112,6 +112,8 @@ bool _isWatermarkCue(String text) {
     }
     return uni > 0 ? inter / uni : 0.0;
   }
+
+  double evalShift(int sb, int step) => evalRange(sb, step, 80, bins - 80);
 
   int bestSb = 0;
   double bestIoU = evalShift(0, 2);
@@ -136,10 +138,32 @@ bool _isWatermarkCue(String text) {
     }
   }
 
+  // Split-half drift check: catches FPS / different-cut drift (+35s in 2nd half)
+  double driftSec = 0.0;
+  if (bins > 1200) {
+    final mid = bins ~/ 2;
+    int sb1 = 0, sb2 = 0;
+    double b1 = -1.0, b2 = -1.0;
+    for (int sb = -60; sb <= 60; sb += 2) {
+      final s1 = evalRange(sb, 3, 80, mid);
+      if (s1 > b1) {
+        b1 = s1;
+        sb1 = sb;
+      }
+      final s2 = evalRange(sb, 3, mid, bins - 80);
+      if (s2 > b2) {
+        b2 = s2;
+        sb2 = sb;
+      }
+    }
+    driftSec = ((sb1 - sb2).abs()) / 2.0;
+  }
+
   return (
     bestShiftSec: refinedSb / 2.0,
     bestIoU: refinedIoU,
     zeroIoU: exactZero,
+    driftSec: driftSec,
   );
 }
 
@@ -937,6 +961,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       double bestScore = -9999.0;
       double bestAutoShift = 0.0;
       double bestAlignIoU = 0.0;
+      double bestDriftSec = 0.0;
 
       for (int k = 0; k < indoIndices.length; k++) {
         final trackIdx = indoIndices[k];
@@ -945,6 +970,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final lastEndSec = cues.last.endMs / 1000.0;
         double score = -k * 0.02;
         double shift = 0.0;
+        double trackIoU = 0.0;
+        double trackDrift = 0.0;
 
         if (durationSec >= 900) {
           if (cues.length < 45 || lastEndSec < durationSec * 0.58) {
@@ -961,14 +988,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
         if (enCues.length >= 50 && cues.length >= 45) {
           final align = _computeSpeechAlignment(cues, enCues);
+          trackIoU = align.bestIoU;
+          trackDrift = align.driftSec;
           score += align.bestIoU * 2.0 - align.bestShiftSec.abs() * 0.002;
+          if (align.driftSec >= 4.0) {
+            score -= 1.5;
+          }
           if (align.bestShiftSec.abs() >= 0.4 &&
               align.bestIoU >= 0.62 &&
               (align.bestIoU - align.zeroIoU) >= 0.04) {
             shift = align.bestShiftSec;
-          }
-          if (score > bestScore) {
-            bestAlignIoU = align.bestIoU;
           }
         }
 
@@ -976,14 +1005,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
           bestScore = score;
           bestIdx = trackIdx;
           bestAutoShift = shift;
+          bestAlignIoU = trackIoU;
+          bestDriftSec = trackDrift;
         }
       }
 
       if (!mounted || _userPickedSubtitle) return;
 
-      // If ALL existing Indonesian tracks are out-of-sync (IoU < 0.60 against valid English reference)
+      // If ALL existing Indonesian tracks are out-of-sync (IoU < 0.65 or progressive drift >= 4s)
       // or invalid length, automatically synthesize & switch to synced Auto-Terjemah!
-      if ((bestScore <= -200.0 || (enCues.length >= 50 && bestAlignIoU < 0.60)) &&
+      if ((bestScore <= -200.0 ||
+              (enCues.length >= 50 && (bestAlignIoU < 0.65 || bestDriftSec >= 4.0))) &&
           translateIdx != null) {
         final transCues = await _fetchCuesCached(_subtitles[translateIdx].url);
         if (!mounted || _userPickedSubtitle) return;
