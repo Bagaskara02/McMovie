@@ -5,9 +5,9 @@ import 'screens/main_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Image cache cukup besar agar scroll cepat poster tetap mulus 60/120fps tanpa decode ulang
-  PaintingBinding.instance.imageCache.maximumSize = 300;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 140 << 20; // 140 MB
+  // Batasi cache gambar agar ramah RAM rendah (3-4GB) saat multitasking split-screen / game
+  PaintingBinding.instance.imageCache.maximumSize = 90;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 42 << 20; // 42 MB
 
   final view = WidgetsBinding.instance.platformDispatcher.views.first;
   final shortestSide = view.physicalSize.shortestSide / view.devicePixelRatio;
@@ -32,8 +32,39 @@ void main() async {
   runApp(const McMoviesApp());
 }
 
-class McMoviesApp extends StatelessWidget {
+class McMoviesApp extends StatefulWidget {
   const McMoviesApp({super.key});
+
+  @override
+  State<McMoviesApp> createState() => _McMoviesAppState();
+}
+
+class _McMoviesAppState extends State<McMoviesApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

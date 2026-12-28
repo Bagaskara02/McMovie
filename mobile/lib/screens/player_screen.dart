@@ -241,7 +241,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _userPickedSubtitle = false;
   final Map<String, List<_SubtitleCue>> _parsedSubCache = {};
   List<_SubtitleCue> _cues = [];
-  String _activeCueText = '';
+  final ValueNotifier<String> _activeCueNotifier = ValueNotifier<String>('');
   bool _draggingSub = false;
 
   late int _season;
@@ -304,15 +304,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Never carry over a manual offset from a different movie/episode session
     setState(() {
       _subPrefs = loaded.copyWith(offsetSec: 0.0);
-      _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
     });
+    _activeCueNotifier.value = _lookupCueText(_controller?.value.position ?? Duration.zero);
   }
 
   void _updateSubPrefs(SubtitlePrefs next) {
     setState(() {
       _subPrefs = next;
-      _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
     });
+    _activeCueNotifier.value = _lookupCueText(_controller?.value.position ?? Duration.zero);
     // Persist visual styling only (offsetSec is per-session)
     StorageService.saveSubtitlePrefs(next.copyWith(offsetSec: 0.0));
   }
@@ -699,9 +699,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     if (!_horizontalDragging) {
       final cueTxt = _lookupCueText(_controller!.value.position);
-      setState(() {
-        _activeCueText = cueTxt;
-      });
+      if (cueTxt != _activeCueNotifier.value) {
+        _activeCueNotifier.value = cueTxt;
+      }
     }
   }
 
@@ -744,6 +744,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _hideTimer?.cancel();
     _hudTimer?.cancel();
     _doubleTapTimer?.cancel();
+    _activeCueNotifier.dispose();
     _saveProgress();
     _disposeController();
     _exitFullscreen();
@@ -1024,8 +1025,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _activeSubtitleIndex = translateIdx!;
             _autoSubOffsetSec = 0.0;
             _cues = transCues;
-            _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
           });
+          _activeCueNotifier.value = _lookupCueText(_controller?.value.position ?? Duration.zero);
           return;
         }
       }
@@ -1038,8 +1039,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (selectedCues.isNotEmpty) {
           _cues = selectedCues;
         }
-        _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
       });
+      _activeCueNotifier.value = _lookupCueText(_controller?.value.position ?? Duration.zero);
     } catch (_) {
       // Ignore background alignment failure
     }
@@ -1053,8 +1054,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (mounted) {
         setState(() {
           _cues = [];
-          _activeCueText = '';
         });
+        _activeCueNotifier.value = '';
       }
       return;
     }
@@ -1078,8 +1079,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _activeSubtitleIndex = chosenIdx;
       _autoSubOffsetSec = sub.autoOffsetSec;
       _cues = parsed;
-      _activeCueText = _lookupCueText(ctrl?.value.position ?? Duration.zero);
     });
+    _activeCueNotifier.value = _lookupCueText(ctrl?.value.position ?? Duration.zero);
   }
 
   void _showSubtitlesSheet() {
@@ -2244,10 +2245,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             ),
 
-          // 4. Custom Syncable, Draggable & Styled Subtitles (CloudX + sub.vdrk.site + OpenSubtitles + YIFY)
-          if (_playerReady && ctrl != null && _activeSubtitleIndex >= 0 && _activeCueText.isNotEmpty)
-            Builder(
-              builder: (_) {
+          // 4. Custom Syncable, Draggable & Styled Subtitles (diisolasi dengan ValueListenableBuilder + RepaintBoundary agar tidak rebuild full tree tiap tick)
+          if (_playerReady && ctrl != null && _activeSubtitleIndex >= 0)
+            ValueListenableBuilder<String>(
+              valueListenable: _activeCueNotifier,
+              builder: (context, cueText, _) {
+                if (cueText.isEmpty) return const SizedBox.shrink();
                 final effectiveY = !_draggingSub && _showControls && _subPrefs.posY > 0.72
                     ? 0.72
                     : _subPrefs.posY;
@@ -2256,40 +2259,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 return Positioned(
                   left: cx,
                   top: cy,
-                  child: FractionalTranslation(
-                    translation: const Offset(-0.5, -0.5),
-                    child: GestureDetector(
-                      onPanStart: _isLocked
-                          ? null
-                          : (_) => setState(() => _draggingSub = true),
-                      onPanUpdate: _isLocked
-                          ? null
-                          : (details) {
-                              final nextX =
-                                  (_subPrefs.posX + details.delta.dx / size.width).clamp(0.15, 0.85);
-                              final nextY =
-                                  (_subPrefs.posY + details.delta.dy / size.height).clamp(0.10, 0.90);
-                              setState(() {
-                                _subPrefs = _subPrefs.copyWith(posX: nextX, posY: nextY);
-                              });
-                            },
-                      onPanEnd: _isLocked
-                          ? null
-                          : (_) {
-                              setState(() => _draggingSub = false);
-                              StorageService.saveSubtitlePrefs(_subPrefs);
-                            },
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: size.width * 0.84),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: _subPrefs.hasBackground
-                                ? Colors.black.withValues(alpha: 0.72)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(6),
+                  child: RepaintBoundary(
+                    child: FractionalTranslation(
+                      translation: const Offset(-0.5, -0.5),
+                      child: GestureDetector(
+                        onPanStart: _isLocked
+                            ? null
+                            : (_) => setState(() => _draggingSub = true),
+                        onPanUpdate: _isLocked
+                            ? null
+                            : (details) {
+                                final nextX =
+                                    (_subPrefs.posX + details.delta.dx / size.width).clamp(0.15, 0.85);
+                                final nextY =
+                                    (_subPrefs.posY + details.delta.dy / size.height).clamp(0.10, 0.90);
+                                setState(() {
+                                  _subPrefs = _subPrefs.copyWith(posX: nextX, posY: nextY);
+                                });
+                              },
+                        onPanEnd: _isLocked
+                            ? null
+                            : (_) {
+                                setState(() => _draggingSub = false);
+                                StorageService.saveSubtitlePrefs(_subPrefs);
+                              },
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: size.width * 0.84),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _subPrefs.hasBackground
+                                  ? Colors.black.withValues(alpha: 0.72)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: _buildStyledSubtitleText(cueText),
                           ),
-                          child: _buildStyledSubtitleText(_activeCueText),
                         ),
                       ),
                     ),

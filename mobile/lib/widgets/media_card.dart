@@ -65,7 +65,7 @@ class MediaCard extends StatelessWidget {
                           imageUrl: imgUrl,
                           fit: BoxFit.cover,
                           filterQuality: FilterQuality.low,
-                          memCacheWidth: landscape ? 420 : 300,
+                          memCacheWidth: landscape ? 360 : 240,
                           fadeInDuration: Duration.zero,
                           fadeOutDuration: Duration.zero,
                           placeholder: (_, _) => const ColoredBox(color: Color(0xFF16161F)),

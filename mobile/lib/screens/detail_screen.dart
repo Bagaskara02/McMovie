@@ -166,8 +166,8 @@ class _DetailScreenState extends State<DetailScreen> {
         ? _item.hdBackdropUrl
         : (_item.hdPosterUrl.isNotEmpty ? _item.hdPosterUrl : _item.hdBackdropUrl);
     final heroMemWidth = isWide
-        ? 1280
-        : (mq.size.width * mq.devicePixelRatio).round().clamp(720, 1080);
+        ? 960
+        : (mq.size.width * mq.devicePixelRatio).round().clamp(540, 800);
     final seasonsCount = _item.numberOfSeasons > 0 ? _item.numberOfSeasons : 1;
 
     final metaParts = <String>[
@@ -188,7 +188,7 @@ class _DetailScreenState extends State<DetailScreen> {
             physics: const ClampingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
-            cacheExtent: 600,
+            cacheExtent: 360,
             slivers: [
               // Full-bleed Ultra-HD Hero seragam 1:1 dengan slider Home
               SliverToBoxAdapter(

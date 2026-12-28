@@ -585,7 +585,7 @@ class _MainScreenState extends State<MainScreen> {
         physics: const ClampingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        cacheExtent: 600,
+        cacheExtent: 380,
         slivers: [
           SliverToBoxAdapter(
             child: HeroCarousel(
@@ -1139,7 +1139,7 @@ class _GridPageScaffold extends StatelessWidget {
         physics: const ClampingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
-        cacheExtent: 600,
+        cacheExtent: 380,
         slivers: [
           SliverToBoxAdapter(
             child: Padding(

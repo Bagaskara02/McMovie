@@ -28,7 +28,7 @@ class HeroCarousel extends StatefulWidget {
   State<HeroCarousel> createState() => _HeroCarouselState();
 }
 
-class _HeroCarouselState extends State<HeroCarousel> {
+class _HeroCarouselState extends State<HeroCarousel> with WidgetsBindingObserver {
   late final PageController _pageController;
   final ValueNotifier<int> _activeIndex = ValueNotifier<int>(0);
   Timer? _autoTimer;
@@ -36,8 +36,18 @@ class _HeroCarouselState extends State<HeroCarousel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pageController = PageController();
     _startAutoSlide();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _autoTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _startAutoSlide();
+    }
   }
 
   void _startAutoSlide() {
@@ -68,6 +78,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoTimer?.cancel();
     _pageController.dispose();
     _activeIndex.dispose();
@@ -189,8 +200,8 @@ class _HeroSlide extends StatelessWidget {
         : (item.hdPosterUrl.isNotEmpty ? item.hdPosterUrl : item.hdBackdropUrl);
     final mq = MediaQuery.of(context);
     final targetMemWidth = isWide
-        ? 1280
-        : (mq.size.width * mq.devicePixelRatio).round().clamp(720, 1080);
+        ? 960
+        : (mq.size.width * mq.devicePixelRatio).round().clamp(540, 800);
 
     return RepaintBoundary(
       child: GestureDetector(
