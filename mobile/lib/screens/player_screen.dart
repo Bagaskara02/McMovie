@@ -239,6 +239,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   SubtitlePrefs _subPrefs = const SubtitlePrefs();
   double _autoSubOffsetSec = 0.0;
   double _streamBaseOffsetSec = 0.0;
+  final Set<int> _triedSyncSourceIndices = <int>{};
   bool _userPickedSubtitle = false;
   final Map<String, List<_SubtitleCue>> _parsedSubCache = {};
   List<_SubtitleCue> _cues = [];
@@ -463,6 +464,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _loadAndPlay() async {
+    _triedSyncSourceIndices.clear();
     setState(() {
       _loadingSources = true;
       _playerError = false;
@@ -937,7 +939,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         engUrls.add(s.url);
       }
     }
-    if (indoIndices.isEmpty) return;
+    if (indoIndices.isEmpty && engUrls.isEmpty) return;
 
     try {
       final indoFutures = indoIndices.map((idx) => _fetchCuesCached(_subtitles[idx].url));
@@ -947,6 +949,39 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       final indoCueLists = results[0];
       final engCueLists = results[1];
+
+      // Check raw English reference duration first to detect wrong-season/wrong-episode streams (e.g. vidrock serving S1 instead of S2)
+      double rawEnRefLastSec = 0.0;
+      for (final rawEn in engCueLists) {
+        if (rawEn.length >= 50) {
+          rawEnRefLastSec = rawEn.last.endMs / 1000.0;
+          break;
+        }
+      }
+      if (durationSec >= 900 &&
+          rawEnRefLastSec >= 600 &&
+          (durationSec - rawEnRefLastSec).abs() > 40.0 &&
+          _sources.length > 1) {
+        _triedSyncSourceIndices.add(_activeSourceIndex);
+        int altIdx = _sources.indexWhere(
+          (s) => s.provider == 'indomax' && !_triedSyncSourceIndices.contains(_sources.indexOf(s)),
+        );
+        if (altIdx < 0) {
+          for (int i = 0; i < _sources.length; i++) {
+            if (!_triedSyncSourceIndices.contains(i)) {
+              altIdx = i;
+              break;
+            }
+          }
+        }
+        if (altIdx >= 0 && altIdx != _activeSourceIndex) {
+          _triedSyncSourceIndices.add(altIdx);
+          unawaited(_initControllerAt(altIdx));
+          return;
+        }
+      }
+
+      if (indoIndices.isEmpty) return;
 
       // Pick the cleanest English reference whose duration matches the actual video
       List<_SubtitleCue> enCues = const [];
